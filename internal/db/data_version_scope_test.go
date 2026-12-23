@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -245,6 +246,23 @@ func TestImageTextCompatibilityVersion(t *testing.T) {
 	}))
 	assert.Equal(t, ImageTextDataVersion, d.GetSessionDataVersion(t.Context(), "complete"))
 	assert.Equal(t, 171, d.GetSessionDataVersion(t.Context(), "retry"))
+}
+
+// An old archive crosses hundreds of versions, most of which name one agent.
+func TestInvalidateParseCachesAcrossManyVersions(t *testing.T) {
+	t.Parallel()
+	d := testDB(t)
+	agents := slices.Repeat([]parser.AgentType{parser.AgentCodex, parser.AgentClaude}, 1000)
+	require.NoError(t, d.Update(t.Context(), func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(t.Context(), `INSERT INTO skipped_files(file_path, file_mtime) VALUES (?, 1), (?, 1), (?, 1)`,
+			"/a"+ProviderAgentSkipMarker+"claude?x", "/b"+ProviderAgentSkipMarker+"codex&x", "/c"+ProviderAgentSkipMarker+"gemini?x"); err != nil {
+			return err
+		}
+		return invalidateAgentParseCaches(t.Context(), tx, "skipped_files", "file_path", agents)
+	}))
+	var left string
+	require.NoError(t, d.getReader().QueryRowContext(t.Context(), "SELECT group_concat(file_path) FROM skipped_files").Scan(&left))
+	assert.Equal(t, "/c"+ProviderAgentSkipMarker+"gemini?x", left)
 }
 
 func TestUsageKeyCompatibilityVersion(t *testing.T) {
