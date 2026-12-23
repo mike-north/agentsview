@@ -1369,10 +1369,23 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 	if call := b.launchedCalls[callID]; call != nil {
 		call.output += codexOutputText(output, raw) + "\n"
 	}
-	if !output.Exists() {
-		if strings.TrimSpace(raw) == "" {
-			return
+	appendOutput := func(text string) {
+		source := "function_call_output"
+		status := ""
+		if payload.Get("type").Str == "custom_tool_call_output" {
+			source = "custom_tool_call_output"
+			status = strings.Clone(payload.Get("status").Str)
+			if status == "" {
+				status = "completed"
+			}
 		}
+		b.appendToolResultEvent(ctx, callID, ParsedToolResultEvent{
+			ToolUseID: callID,
+			Source:    source,
+			Status:    status,
+			Content:   text,
+			Timestamp: ts,
+		})
 	}
 
 	name := b.toolCallNameForOutput(callID)
@@ -1381,6 +1394,8 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 	}
 	switch name {
 	case "spawn_agent":
+		// The spawned agent is stored as a link, so the result keeps only its time.
+		appendOutput("")
 		agentID := strings.Clone(strings.TrimSpace(output.Get("agent_id").Str))
 		if agentID == "" {
 			return
@@ -1391,8 +1406,10 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 			callID, position, codexSubagentSessionID(agentID),
 		)
 	case "wait", "wait_agent":
+		reported := false
 		status := output.Get("status")
-		if !status.Exists() || !status.IsObject() {
+		if !status.IsObject() {
+			appendOutput("")
 			return
 		}
 		status.ForEach(func(key, entry gjson.Result) bool {
@@ -1401,6 +1418,7 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 			if text == "" {
 				return true
 			}
+			reported = true
 			b.appendToolResultEvent(ctx, callID, ParsedToolResultEvent{
 				ToolUseID:         callID,
 				AgentID:           agentID,
@@ -1412,25 +1430,11 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 			})
 			return true
 		})
-	default:
-		if text := strings.TrimSpace(raw); text != "" {
-			source := "function_call_output"
-			status := ""
-			if payload.Get("type").Str == "custom_tool_call_output" {
-				source = "custom_tool_call_output"
-				status = strings.Clone(payload.Get("status").Str)
-				if status == "" {
-					status = "completed"
-				}
-			}
-			b.appendToolResultEvent(ctx, callID, ParsedToolResultEvent{
-				ToolUseID: callID,
-				Source:    source,
-				Status:    status,
-				Content:   text,
-				Timestamp: ts,
-			})
+		if !reported {
+			appendOutput("")
 		}
+	default:
+		appendOutput(strings.TrimSpace(raw))
 	}
 }
 

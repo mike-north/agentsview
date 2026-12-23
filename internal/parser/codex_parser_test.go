@@ -816,10 +816,18 @@ func TestParseCodexSession_FunctionCalls(t *testing.T) {
 			wantOutput: "aborted before dispatch",
 		},
 		{
-			name:     "subagent wait completion adds no result",
-			toolName: "wait_agent",
-			args:     map[string]any{"timeout_ms": 300000},
-			output:   `{"message":"Wait completed.","timed_out":false}`,
+			name:       "subagent wait completion adds only its time",
+			toolName:   "wait_agent",
+			args:       map[string]any{"timeout_ms": 300000},
+			output:     `{"message":"Wait completed.","timed_out":false}`,
+			wantEvents: []ParsedToolResultEvent{{ToolUseID: "call_wait", Source: "function_call_output"}},
+		},
+		{
+			name:       "empty output adds only its time",
+			toolName:   "send_message",
+			args:       map[string]any{"target": "worker", "message": "synthetic"},
+			output:     "",
+			wantEvents: []ParsedToolResultEvent{{ToolUseID: "call_wait", Source: "function_call_output"}},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1103,7 +1111,7 @@ func TestParseCodexSession_FunctionCalls(t *testing.T) {
 			Category:          "Task",
 			SubagentSessionID: "codex:" + childID,
 		}})
-		assertToolResultEvents(t, msgs[1].ToolCalls[0].ResultEvents, []ParsedToolResultEvent{{
+		assertToolResultEvents(t, msgs[1].ToolCalls[0].ResultEvents, []ParsedToolResultEvent{{ToolUseID: "call_spawn", Source: "function_call_output"}, {
 			ToolUseID:         "call_spawn",
 			AgentID:           childID,
 			SubagentSessionID: "codex:" + childID,
@@ -1134,7 +1142,7 @@ func TestParseCodexSession_FunctionCalls(t *testing.T) {
 
 		require.NotNil(t, sess)
 		assert.Len(t, msgs, 3)
-		assertToolResultEvents(t, msgs[1].ToolCalls[0].ResultEvents, []ParsedToolResultEvent{{
+		assertToolResultEvents(t, msgs[1].ToolCalls[0].ResultEvents, []ParsedToolResultEvent{{ToolUseID: "call_spawn", Source: "function_call_output"}, {
 			ToolUseID:         "call_spawn",
 			AgentID:           childID,
 			SubagentSessionID: "codex:" + childID,
@@ -1225,7 +1233,7 @@ func TestParseCodexSession_FunctionCalls(t *testing.T) {
 			Category:          "Task",
 			SubagentSessionID: "codex:" + childID,
 		}})
-		assert.Empty(t, msgs[1].ToolCalls[0].ResultEvents)
+		assertToolResultEvents(t, msgs[1].ToolCalls[0].ResultEvents, []ParsedToolResultEvent{{ToolUseID: "call_spawn", Source: "function_call_output"}})
 		assertToolCalls(t, msgs[2].ToolCalls, []ParsedToolCall{{
 			ToolUseID: "call_wait",
 			ToolName:  "wait_agent",
@@ -1263,7 +1271,7 @@ func TestParseCodexSession_FunctionCalls(t *testing.T) {
 
 		require.NotNil(t, sess)
 		assert.Len(t, msgs, 3)
-		assertToolResultEvents(t, msgs[1].ToolCalls[0].ResultEvents, []ParsedToolResultEvent{{
+		assertToolResultEvents(t, msgs[1].ToolCalls[0].ResultEvents, []ParsedToolResultEvent{{ToolUseID: "call_spawn", Source: "function_call_output"}, {
 			ToolUseID:         "call_spawn",
 			AgentID:           childID,
 			SubagentSessionID: "codex:" + childID,
@@ -1299,6 +1307,7 @@ func TestParseCodexSession_FunctionCalls(t *testing.T) {
 		require.NotNil(t, sess)
 		assert.Len(t, msgs, 2)
 		assertToolResultEvents(t, msgs[1].ToolCalls[0].ResultEvents, []ParsedToolResultEvent{
+			{ToolUseID: "call_spawn", Source: "function_call_output"},
 			{
 				ToolUseID:         "call_spawn",
 				AgentID:           childID,

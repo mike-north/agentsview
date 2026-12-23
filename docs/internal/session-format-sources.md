@@ -1194,6 +1194,15 @@ fixtures retain this field; missing identities remain source-local.
   `TestCodexPostCompactionIncrementalMatchesFullParse` cover these cases.
 
 
+- **Tool results without text (checked 2026-12-23 at `rust-v0.179.0`):**
+  `send_message` and `followup_task` return an
+  [empty output](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/handlers/multi_agents_v2/message_tool.rs).
+  AgentsView stores such a result as an event with a time and no content, so the
+  call has an end. The outputs of `spawn_agent` and of a wait that no agent
+  finished get the same kind of event, because their JSON holds only the agent ID
+  or the state of the wait. The web interface hides these events. Data version
+  270 reparses sources that mention an empty output, `spawn_agent`, or a wait.
+
 - **Compaction turns in forks (checked 2026-12-23 with files written by Codex
   0.110.0, 0.133.0, and 0.179.0):** Every turn begins with `task_started`, which
   carries its `turn_id`. Regular turns add a `turn_context` with the same ID next,

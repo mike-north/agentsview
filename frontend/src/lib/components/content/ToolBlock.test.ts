@@ -401,11 +401,15 @@ describe("ToolBlock output and controls", () => {
     await click(".history-header");
     expect(document.querySelector(".result-history")).toBeNull();
   });
-  it("hides empty timing-only events from result history", async () => {
+  it.each([
+    "tool_execution",
+    "function_call_output",
+    "custom_tool_call_output",
+  ])("hides empty %s events from result history", async (source) => {
     const timing = (event_index: number, status: string, content = "") => ({
       event_index,
       status,
-      source: "tool_execution",
+      source,
       content,
       content_length: content.length,
     });
