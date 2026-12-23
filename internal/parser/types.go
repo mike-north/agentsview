@@ -1960,6 +1960,11 @@ type ParsedMessage struct {
 	ClaudeMessageID string
 	ClaudeRequestID string
 
+	// RequestSentAt is when the client sent the model request that produced
+	// this response, as the client recorded it. Timestamp is when the
+	// response's last record was written. Zero when unrecorded.
+	RequestSentAt time.Time
+
 	SourceType    string
 	SourceSubtype string
 	// PromptSource is the Claude Code per-entry prompt-origin marker

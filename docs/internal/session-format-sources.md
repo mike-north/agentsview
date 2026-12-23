@@ -612,6 +612,19 @@ fixtures retain this field; missing identities remain source-local.
   blocks leaves the result a success. Data version 261 reparses Claude-format
   sources that mention `toolDenialKind`. `TestClaudeDeniedAndCancelledToolStatus`
   and `TestClaudeDeniedToolScopedUpgrade` cover these cases.
+- **Request time (`api-request`, checked 2026-12-23):** Before each model request
+  Claude Code writes an `api-request` record with an `id` and `timestamp`. A
+  retry writes its own record, and every record of the response names the
+  attempt that succeeded in `requestRef`. AgentsView stores that attempt's time
+  as the message's `request_sent_at`; `timestamp` stays the time of the
+  response's last record. An append often holds the response without its request,
+  so the incremental parser reads up to 1 MiB back and otherwise asks for a full
+  parse. A forked session copies the response records without their request
+  records, and versions through 2.1.296 write neither, so those times stay
+  unknown. Verified with Claude Code 2.1.100, 2.1.200, 2.1.291, 2.1.296 (absent)
+  and 2.1.301 through 2.1.357 (present in main and subagent transcripts, two
+  overloaded attempts, and a fork). Data version 268 reparses Claude-format
+  sources that mention `requestRef`.
 - **Session cost total (`cost-state`, checked 2026-11-11):** Claude Code appends
   `cost-state` records with `totalCostUSD`, `hasUnknownModelCost`, and
   per-model `modelUsage` (`inputTokens`, `outputTokens`, `thinkingTokens`,
