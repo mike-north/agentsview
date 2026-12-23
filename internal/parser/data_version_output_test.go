@@ -55,8 +55,8 @@ func storedFields(v reflect.Value, root string) any {
 			if field.Name == "LaunchedRuns" && v.Field(i).Len() == 0 {
 				continue
 			}
-			// Sessions without a fork source keep the digests recorded before the field existed.
-			if field.Name == "ForkedFromSessionID" && v.Field(i).Len() == 0 {
+			// Sessions without a fork source or account keep the digests recorded before the field existed.
+			if (field.Name == "ForkedFromSessionID" || field.Name == "AccountKey") && v.Field(i).Len() == 0 {
 				continue
 			}
 			// Session.Models is derived from messages and usage events when sessions are listed.

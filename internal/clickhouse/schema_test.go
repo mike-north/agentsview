@@ -93,6 +93,8 @@ func TestSnapshotFingerprintTracksOptionalSessionFields(t *testing.T) {
 	}}
 	forked := base
 	forked.ForkedFromSessionID = "original"
+	owned := base
+	owned.AccountKey = "account"
 	cleared := base
 	cleared.Labels = []string{}
 
@@ -100,6 +102,7 @@ func TestSnapshotFingerprintTracksOptionalSessionFields(t *testing.T) {
 	assert.NotEqual(t, baseFP, fingerprint(labeled), "label-only change")
 	assert.NotEqual(t, baseFP, fingerprint(linked), "pr-link-only change")
 	assert.NotEqual(t, baseFP, fingerprint(forked), "fork-source-only change")
+	assert.NotEqual(t, baseFP, fingerprint(owned), "account-only change")
 	assert.Equal(t, baseFP, fingerprint(cleared),
 		"no labels and an emptied label set write the same row")
 }

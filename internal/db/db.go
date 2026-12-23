@@ -851,9 +851,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (263: skip the token total a Codex fork with copied history repeats.)
 // (264: skip the token total a Codex rollout inherits from its history base.)
 // (265: record when Claude Code sent the request for each response.)
+// (266: key each Claude and Codex session by the login that created it.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 265
+	dataVersion                         = 266
 )
 
 const archiveOnlyVersionBase = 1 << 20
@@ -3506,6 +3507,10 @@ func schemaColumnMigrations() []schemaColumnMigration {
 			"ALTER TABLE sessions ADD COLUMN forked_from_session_id TEXT NOT NULL DEFAULT ''",
 		},
 		{
+			"sessions", "account_key",
+			"ALTER TABLE sessions ADD COLUMN account_key TEXT NOT NULL DEFAULT ''",
+		},
+		{
 			"sessions", "source_version",
 			"ALTER TABLE sessions ADD COLUMN source_version TEXT NOT NULL DEFAULT ''",
 		},
@@ -4107,6 +4112,7 @@ WHEN (
     OLD.agent_label IS NOT NEW.agent_label OR
     OLD.entrypoint IS NOT NEW.entrypoint OR
     OLD.session_kind IS NOT NEW.session_kind OR
+    OLD.account_key IS NOT NEW.account_key OR
     OLD.first_message IS NOT NEW.first_message OR
     OLD.display_name IS NOT NEW.display_name OR
     OLD.session_name IS NOT NEW.session_name OR

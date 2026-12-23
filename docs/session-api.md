@@ -141,6 +141,15 @@ request gives the attempt that was answered. Claude Code records it from version
 copied from its parent. `timestamp` remains the time of the response's last
 record.
 
+API version 90 adds an optional `account_key` to sessions: a hash that names the
+login that created the session, the same on every computer. Sessions with equal
+keys belong to the same user in the same workspace or organization. A later
+login that resumes the session doesn't change it. Claude Code and Codex record
+the login in newer versions; the key is absent when unrecorded, for API-key
+sessions, and for Claude subagents, whose parent session carries it. Imported
+Codex Cloud chats keep their account outside the session and have no
+`account_key`.
+
 The web UI and generated API clients fetch filter options from these shared
 metadata endpoints:
 

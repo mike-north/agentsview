@@ -98,6 +98,7 @@ type codexSessionBuilder struct {
 	project                     string
 	gitBranch                   string
 	gitRemote                   string
+	accountKey                  string
 	callNames                   map[string]string
 	launchedCalls               map[string]*codexLaunchCall
 	launchedRuns                []string
@@ -529,6 +530,11 @@ func (b *codexSessionBuilder) handleSessionMeta(
 	b.historyBase = strings.Clone(strings.TrimSpace(payload.Get("history_base.thread_id").Str))
 	b.continuesHistoryBase = b.historyBase != ""
 	b.forkedFromID = strings.Clone(strings.TrimSpace(payload.Get("forked_from_id").Str))
+	// Codex records the ChatGPT login that created the thread and never
+	// rewrites it on resume. API-key threads record none.
+	b.accountKey = recordedAccountKey(
+		payload.Get("creator_account_id").Str, payload.Get("creator_user_id").Str,
+	)
 	b.forkBaseInherited = codexForkBaseInherited(payload, b.historyBase, b.forkedFromID)
 	b.agentPath = strings.Clone(strings.TrimSpace(payload.Get("agent_path").Str))
 	if b.agentPath == "" {
@@ -2818,6 +2824,7 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 		StartCwd:           b.startCwd,
 		GitBranch:          b.gitBranch,
 		GitRemote:          b.gitRemote,
+		AccountKey:         b.accountKey,
 		FirstMessage:       b.firstMessage,
 		SessionName:        sessionName,
 		SessionNamePresent: sessionNamePresent,
