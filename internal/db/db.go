@@ -855,9 +855,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (267: skip the token total a Codex rollout inherits from its history base.)
 // (268: record when Claude Code sent the request for each response.)
 // (269: key each Claude and Codex session by the login that created it.)
+// (270: keep the time of Codex tool results that carry no text.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 269
+	dataVersion                         = 270
 )
 
 const archiveOnlyVersionBase = 1 << 20

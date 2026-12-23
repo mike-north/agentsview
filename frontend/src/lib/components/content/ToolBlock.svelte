@@ -29,6 +29,12 @@
   } from "../../utils/toolDisplay.js";
   import { ui } from "../../stores/ui.svelte.js";
 
+  const TIMING_SOURCES = new Set<string | undefined>([
+    "tool_execution",
+    "function_call_output",
+    "custom_tool_call_output",
+  ]);
+
   interface Props {
     sessionId?: string;
     ordinal?: number;
@@ -72,10 +78,10 @@
   let outputKey = $derived(toolSearchKey(searchScope, "tool-output"));
   let metaTags = $derived(toolMetaTags(toolCall));
   let metaKeys = $derived((metaTags ?? []).map((_, index) => toolSearchKey(searchScope, "tool-meta", index)));
-  // Empty timing marks only carry timestamps; keep each event's raw index so search keys still match.
+  // These events carry only a timestamp when empty; keep each event's raw index so search keys still match.
   let resultEvents = $derived((toolCall?.result_events ?? [])
     .map((event, rawIndex) => ({ ...event, content: shownResult(event.content), rawIndex }))
-    .filter((event) => !(event.source === "tool_execution" && event.content === "" && event.status !== "errored")));
+    .filter((event) => !(TIMING_SOURCES.has(event.source) && event.content === "" && event.status !== "errored")));
   let historyKeys = $derived(resultEvents.map((event) => toolSearchKey(searchScope, "tool-history", event.rawIndex)));
   let currentInput = $derived(inSessionSearch.isCurrentBlock(inputKey));
   let currentOutput = $derived(inSessionSearch.isCurrentBlock(outputKey));

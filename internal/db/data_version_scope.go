@@ -179,6 +179,7 @@ var dataVersionScopes = map[int][]parser.AgentType{
 		parser.AgentClaude, parser.AgentCowork, parser.AgentQoder, parser.AgentIcodemate,
 		parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter,
 	},
+	270: {parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter},
 }
 
 // dataVersionSessionScopes optionally narrows a scoped version to sessions
@@ -206,6 +207,8 @@ var dataVersionSessionScopes = map[int]string{
 	267: transcriptContains("history_base"),
 	268: transcriptContains("requestRef"),
 	269: "(" + transcriptContains("session-owner") + " OR " + transcriptContains("creator_account_id") + ")",
+	270: "(" + transcriptContains(`"output":""`) + " OR " + transcriptContains("spawn_agent") +
+		" OR " + transcriptContains(`"name":"wait`) + ")",
 }
 
 // dataVersionUsageOnlyScopes limits projection upgrades to usage-only archives.
