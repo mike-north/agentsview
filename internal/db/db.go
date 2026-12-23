@@ -843,9 +843,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (255: recover OpenCode and Copilot CLI tool output and errors, Copilot CLI file creation, and links in VS Code chat replies.)
 // (256: protect inherited project assignments from older writers.)
 // (257: file nested Claude subagents under the subagent that started them.)
+// (258: record when Codex commands and MCP calls ran.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 257
+	dataVersion                         = 258
 )
 
 const archiveOnlyVersionBase = 1 << 20

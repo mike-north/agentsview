@@ -1063,7 +1063,7 @@ func (s *codexStagingSink) ResolveSummary(
 	// Emission order makes the first seen row per agent both the
 	// first-write anchor and the earliest summary part; later rows simply
 	// overwrite the content.
-	var eventCount int
+	var eventCount, contentCount int
 	var soleContent string
 	var order []string
 	latest := make(map[string]string)
@@ -1077,10 +1077,10 @@ func (s *codexStagingSink) ResolveSummary(
 			return "", 0, err
 		}
 		eventCount++
-		if eventCount == 1 {
+		// Empty timing events do not make a summary worth storing twice.
+		if content != "" {
+			contentCount++
 			soleContent = content
-		} else {
-			soleContent = ""
 		}
 		agent := strings.TrimSpace(agentID)
 		if strings.TrimSpace(content) != "" {
@@ -1151,7 +1151,7 @@ func (s *codexStagingSink) ResolveSummary(
 		selectedEvents = []signals.ResultContentEvidence{{Content: soleContent}}
 	}
 	s.recordContentOutcome(stageKey, summary, s.statusByCallKey[stageKey], signals.ToolResultContentUnknown(summary, eventCount, selectedEvents))
-	if eventCount == 1 {
+	if contentCount == 1 {
 		summary = db.DedupToolCallResultSummary(
 			summary, []db.ToolResultEvent{{Content: soleContent}},
 		)

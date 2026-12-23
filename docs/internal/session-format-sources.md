@@ -923,6 +923,21 @@ fixtures retain this field; missing identities remain source-local.
 
 ## Codex (`codex`)
 
+- **Execution timing (checked 2026-12-23, Codex 0.179.0):** An
+  [`item_completed`](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/protocol/src/protocol.rs)
+  event carries `completed_at_ms` and, when Codex recorded the start,
+  `started_at_ms`. For a `CommandExecution` or `McpToolCall` item the item ID is
+  the `call_id` of the model's call. The item starts when Codex proposes the
+  call, so the interval includes the wait for approval; the item's `duration`
+  (`secs`, `nanos`)
+  [covers the execution alone](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/events.rs).
+  AgentsView stores a `tool_execution` start and end for completed and failed
+  items, moving the start forward when `duration` is shorter than the interval.
+  Declined commands never ran and get none. Commands inside a code-mode call
+  have item IDs that match no stored call, so their time is dropped. An item can
+  arrive after its call has left the incremental cursor; the sync engine then
+  finds the call in the archive by ID, and a reused ID forces a full parse. Data
+  version 258 reparses sources that mention either item type.
 - **Search and shell calls (checked 2026-12-22):** The [Codex response item definitions](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs) put web searches in `web_search_call.action` (`query`, `queries`, or a page URL and optional pattern), shell arguments in `local_shell_call.action.command` (an array), and tool searches in `tool_search_call.arguments`. The parser prefers `call_id` to `id` and keeps only the command from a shell action, which can also carry environment variables.
 - **Shell commands and review results (checked 2026-12-22):** Codex writes both
   as `user` messages, as reported in

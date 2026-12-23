@@ -1,0 +1,6 @@
+{"type":"session_meta","timestamp":"2026-12-13T12:00:00Z","payload":{"id":"0198c0de-0000-7000-8000-000000000258","cwd":"/work/project","originator":"codex_cli_rs"}}
+{"type":"response_item","timestamp":"2026-12-13T12:00:01Z","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Run the build"}]}}
+{"type":"response_item","timestamp":"2026-12-13T12:00:02Z","payload":{"type":"function_call","name":"exec_command","call_id":"call_build","arguments":"{\"cmd\":\"make build\"}"}}
+{"type":"event_msg","timestamp":"2026-12-13T12:01:02Z","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"call_build","command":["/bin/bash","-lc","make build"],"source":"unified_exec_startup","status":"completed","aggregated_output":"built\n","exit_code":0,"duration":{"secs":4,"nanos":500000000}},"started_at_ms":1797163202000,"completed_at_ms":1797163262000}}
+{"type":"response_item","timestamp":"2026-12-13T12:01:02Z","payload":{"type":"function_call_output","call_id":"call_build","output":"built"}}
+{"type":"response_item","timestamp":"2026-12-13T12:01:03Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Built."}]}}
