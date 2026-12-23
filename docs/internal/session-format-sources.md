@@ -671,7 +671,16 @@ fixtures retain this field; missing identities remain source-local.
   title of its own, AgentsView reads `description` from the sibling
   `.meta.json` into `session_name`, includes the sidecar in raw capture,
   watch/changed-path classification, stat-hash freshness, and S3 sidecar
-  hydration, and reparses Claude sources in place at data version 196. Fork
+  hydration, and reparses Claude sources in place at data version 196. Claude
+  Code stores subagents of every depth flat under the main session's
+  `subagents/` and writes the main session's `sessionId` in all their rows. Its
+  main session names each subagent it started in `toolUseResult.agentId`, but
+  tool results inside a subagent's own transcript omit `toolUseResult`. The
+  sidecar's `parentAgentId`, written only for a subagent that another subagent
+  started, is therefore the recorded parent of a nested subagent. AgentsView
+  stores that agent as its parent and otherwise keeps the main session; data
+  version 260 reparses Claude subagent sessions in place. Verified 2026-12-23
+  with Claude Code 2.1.357 (main session, subagent, nested subagent). Fork
   branches created inside a subagent subtree remain delegated usage and are
   included in that presentation-time total; root-level forks are still
   traversed only to discover nested subagents. Verified 2026-07-30 against

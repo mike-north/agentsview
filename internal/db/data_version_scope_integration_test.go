@@ -3206,6 +3206,15 @@ func TestClaudeSubagentMetaRemoteImportEditAndRemoval(t *testing.T) {
 	require.NotNil(t, got.DisplayName)
 	assert.Equal(t, "Remote updated title", *got.DisplayName)
 
+	// Naming the starting subagent without changing the title re-parents once.
+	nested := `{"description":"Remote updated title","parentAgentId":"r0"}`
+	stats = runMirror(&nested)
+	require.Equal(t, 1, stats.Synced)
+	got, err = database.GetSession(ctx, "remote-box~agent-r1")
+	require.NoError(t, err)
+	require.NotNil(t, got.ParentSessionID)
+	assert.Equal(t, "remote-box~agent-r0", *got.ParentSessionID)
+
 	// Removing the companion file on an unchanged transcript clears the title.
 	stats = runMirror(nil)
 	require.Equal(t, 1, stats.Synced)
@@ -4448,4 +4457,103 @@ func TestClaudeDeniedToolScopedUpgrade(t *testing.T) {
 	require.Zero(t, stats.Failed)
 	require.Equal(t, 1, stats.Synced, "only the session with a denial record reparses")
 	assert.Equal(t, want, statuses(reopened))
+}
+
+func TestClaudeNestedSubagentParentLateSidecarAndScopedUpgrade(t *testing.T) {
+	t.Parallel()
+	// Claude Code names the started subagent in the main session's tool result
+	// but not in a subagent's, so only the sidecar places the nested one.
+	mainBody := testjsonl.JoinJSONL(
+		`{"type":"user","timestamp":"2026-12-20T10:00:00Z","uuid":"u1","sessionId":"parent-1","cwd":"/workspace/demo","message":{"role":"user","content":"start"}}`,
+		`{"type":"assistant","timestamp":"2026-12-20T10:00:05Z","uuid":"a1","parentUuid":"u1","sessionId":"parent-1","cwd":"/workspace/demo","message":{"id":"m1","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_1","name":"Agent","input":{"description":"outer","prompt":"outer work"}}],"usage":{"input_tokens":10,"output_tokens":5}}}`,
+		`{"type":"user","timestamp":"2026-12-20T10:05:00Z","uuid":"u2","parentUuid":"a1","sessionId":"parent-1","cwd":"/workspace/demo","toolUseResult":{"agentId":"outer1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"done"}]}}`,
+	)
+	outerBody := testjsonl.JoinJSONL(
+		`{"parentUuid":null,"isSidechain":true,"agentId":"outer1","type":"user","timestamp":"2026-12-20T10:01:00Z","uuid":"o1","sessionId":"parent-1","cwd":"/workspace/demo","message":{"role":"user","content":"outer work"}}`,
+		`{"parentUuid":"o1","isSidechain":true,"agentId":"outer1","type":"assistant","timestamp":"2026-12-20T10:01:05Z","uuid":"o2","sessionId":"parent-1","cwd":"/workspace/demo","message":{"id":"om1","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_2","name":"Agent","input":{"description":"inner","prompt":"inner work"}}],"usage":{"input_tokens":10,"output_tokens":5}}}`,
+		`{"parentUuid":"o2","isSidechain":true,"agentId":"outer1","type":"user","timestamp":"2026-12-20T10:04:00Z","uuid":"o3","sessionId":"parent-1","cwd":"/workspace/demo","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","content":"done"}]}}`,
+	)
+	innerBody := testjsonl.JoinJSONL(
+		`{"parentUuid":null,"isSidechain":true,"agentId":"inner1","type":"user","timestamp":"2026-12-20T10:02:00Z","uuid":"i1","sessionId":"parent-1","cwd":"/workspace/demo","message":{"role":"user","content":"inner work"}}`,
+		`{"parentUuid":"i1","isSidechain":true,"agentId":"inner1","type":"assistant","timestamp":"2026-12-20T10:02:05Z","uuid":"i2","sessionId":"parent-1","cwd":"/workspace/demo","message":{"id":"im1","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"done"}],"usage":{"input_tokens":10,"output_tokens":5}}}`,
+	)
+
+	for _, content := range []config.ArchiveContent{config.ArchiveContentFull, config.ArchiveContentUsage} {
+		t.Run(string(content), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			root := t.TempDir()
+			projectDir := filepath.Join(root, "-workspace-demo")
+			subagents := filepath.Join(projectDir, "parent-1", "subagents")
+			dbtest.WriteTestFile(t, filepath.Join(projectDir, "parent-1.jsonl"), []byte(mainBody))
+			dbtest.WriteTestFile(t, filepath.Join(subagents, "agent-outer1.jsonl"), []byte(outerBody))
+			dbtest.WriteTestFile(t, filepath.Join(subagents, "agent-inner1.jsonl"), []byte(innerBody))
+
+			database := dbtest.OpenTestDB(t)
+			database.SetArchiveContent(content)
+			cfg := sync.EngineConfig{
+				Machine:                           "local",
+				AgentDirs:                         map[parser.AgentType][]string{parser.AgentClaude: {root}},
+				ArchiveContent:                    content,
+				DisableFilesystemProjectDiscovery: true,
+			}
+			engine := sync.NewEngine(ctx, database, cfg)
+			t.Cleanup(engine.Close)
+			requireParents := func(database *db.DB, wantInner string) {
+				t.Helper()
+				for id, want := range map[string]string{"agent-outer1": "parent-1", "agent-inner1": wantInner} {
+					session, err := database.GetSession(ctx, id)
+					require.NoError(t, err)
+					require.NotNil(t, session)
+					require.NotNil(t, session.ParentSessionID)
+					assert.Equal(t, want, *session.ParentSessionID, id)
+					assert.Equal(t, "subagent", session.RelationshipType, id)
+				}
+			}
+			require.Equal(t, 3, engine.SyncAll(ctx, nil).Synced)
+			requireParents(database, "parent-1")
+
+			dbtest.WriteTestFile(t, filepath.Join(subagents, "agent-inner1.meta.json"),
+				[]byte(`{"toolUseId":"toolu_2","parentAgentId":"outer1","spawnDepth":2}`))
+			require.Equal(t, 1, engine.SyncAll(ctx, nil).Synced)
+			requireParents(database, "agent-outer1")
+			require.Zero(t, engine.SyncAll(ctx, nil).Synced, "an unchanged sidecar must not reparse")
+
+			// An archive written before nested parents were read holds the main
+			// session as the parent. Only subagent sessions may reparse.
+			engine.Close()
+			require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+				if _, err := tx.ExecContext(ctx, `UPDATE sessions SET data_version = 259`); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE sessions SET parent_session_id = 'parent-1' WHERE id = 'agent-inner1'`); err != nil {
+					return err
+				}
+				_, err := tx.ExecContext(ctx, `PRAGMA user_version = 259`)
+				return err
+			}))
+			dbPath := database.Path()
+			require.NoError(t, database.Close())
+			needsSync, fullRebuild, _, err := db.ArchiveResyncState(ctx, dbPath)
+			require.NoError(t, err)
+			assert.True(t, needsSync)
+			assert.False(t, fullRebuild)
+
+			reopened, err := db.OpenIsolated(ctx, dbPath)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+			reopened.SetArchiveContent(content)
+			assert.Equal(t, db.CurrentDataVersion(), reopened.GetSessionDataVersion(ctx, "parent-1"))
+			engine = sync.NewEngine(ctx, reopened, cfg)
+			t.Cleanup(engine.Close)
+			stats := engine.SyncAll(ctx, nil)
+			require.Zero(t, stats.Failed)
+			require.Equal(t, 2, stats.Synced)
+			requireParents(reopened, "agent-outer1")
+			inner, err := reopened.GetSessionFull(ctx, "agent-inner1")
+			require.NoError(t, err)
+			require.NotNil(t, inner.FilePath)
+			assert.Equal(t, filepath.Join(subagents, "agent-inner1.jsonl"), *inner.FilePath)
+		})
+	}
 }

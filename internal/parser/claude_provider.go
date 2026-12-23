@@ -282,7 +282,7 @@ func (p *claudeProvider) Parse(
 		recordedLineage:             materialized,
 		persistedOutputPathResolver: persistedOutputPathResolver,
 		aiTitleFallback:             true,
-		subagentMetaTitle:           true, claudeCode: true,
+		subagentMeta:                true, claudeCode: true,
 	}
 	results, excludedIDs, err := claudeParseFile(ctx, path, project, machine, opts)
 	if err != nil {

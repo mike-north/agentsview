@@ -845,9 +845,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (257: record context compactions and their summaries.)
 // (258: reparse Claude background forks in place to restore their shared opening.)
 // (259: tell denied and cancelled Claude tool calls from failed ones.)
+// (260: file nested Claude subagents under the subagent that started them.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 259
+	dataVersion                         = 260
 )
 
 const archiveOnlyVersionBase = 1 << 20
