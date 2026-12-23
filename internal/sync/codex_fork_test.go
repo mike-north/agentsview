@@ -281,6 +281,33 @@ func TestCodexForkReconcilesLateParentPage(t *testing.T) {
 	}
 }
 
+func TestCodexForkReconcilesLateParentThatLacksACopiedTurn(t *testing.T) {
+	t.Parallel()
+	const parent = "11111111-1111-4111-8111-111111111111"
+	const child = "22222222-2222-4222-8222-222222222222"
+	const ts = "2026-09-01T10:00:00Z"
+	turn := func(id, answer string) string {
+		return testjsonl.JoinJSONL(
+			testjsonl.CodexTurnContextWithIDJSON("gpt-5", id, ts),
+			testjsonl.CodexMsgJSON("assistant", answer, ts),
+		)
+	}
+	root := t.TempDir()
+	childBody := testjsonl.JoinJSONL(testjsonl.CodexForkedSessionMetaJSON(child, parent, "/work/project", "user", ts)) +
+		turn("parent-1", "copied 1") + turn("missing", "not in the parent") + turn("parent-2", "copied 2") + turn("own", "own answer")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "rollout-2026-09-01T11-00-00-"+child+".jsonl"), []byte(childBody), 0o600))
+	database := openTestDB(t)
+	engine := NewEngine(t.Context(), database, EngineConfig{AgentDirs: map[parser.AgentType][]string{parser.AgentCodex: {root}}, Machine: "local", DisableFilesystemProjectDiscovery: true})
+	t.Cleanup(engine.Close)
+	require.Zero(t, engine.SyncAll(t.Context(), nil).Failed)
+
+	parentBody := testjsonl.JoinJSONL(testjsonl.CodexSessionMetaJSON(parent, "/work/project", "user", ts)) +
+		turn("parent-1", "copied 1") + turn("parent-2", "copied 2")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "rollout-2026-09-01T10-00-00-"+parent+".jsonl"), []byte(parentBody), 0o600))
+	assert.Zero(t, engine.SyncAll(t.Context(), nil).Deferred)
+	assert.Equal(t, []string{"not in the parent", "own answer"}, messageContents(t, database, "codex:"+child))
+}
+
 func TestMissingParentForkRetainedCallSignals(t *testing.T) {
 	t.Parallel()
 	const parent = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"

@@ -1170,6 +1170,23 @@ fixtures retain this field; missing identities remain source-local.
   `TestCodexRecordMirrorAfterCompactionCountsEachResponseOnce`, and
   `TestCodexPostCompactionIncrementalMatchesFullParse` cover these cases.
 
+
+- **Repeated fork metadata (checked 2026-12-23 with files written by Codex
+  0.133.0 and 0.150.0):** Codex appends a thread's `session_meta` again when its
+  memory mode changes
+  ([update_thread_metadata.rs](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/thread-store/src/local/update_thread_metadata.rs#L196-L215)),
+  also in the middle of a turn. A fork with copied history copies those records
+  of its parent and appends its own. A later record with the parent's ID
+  therefore belongs to copied history, so it closes the replay gate again when a
+  copied turn that the parent file lacks had opened it. So does a later turn
+  whose ID the parent file has, because a fork's own turns get new IDs. The rows
+  between the missing turn and the next of these still count for the fork. A
+  later record with the fork's own ID leaves the gate alone. Why a copied turn
+  can be missing from the parent file is not known. Data version 264 reparses
+  sessions whose transcript names a fork or parent thread.
+  `TestParseCodexSession_ForkWithRepeatedSessionMeta` and
+  `TestCodexRepeatedMetadataUpgradeReparsesForks` cover these cases.
+
 - **Archived shell argv:** Older Codex shell calls record `command` as an
   argument array, including `bash -lc` scripts. Commit links read these arrays
   as shell words. Data version 170 reparses Codex sources.

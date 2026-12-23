@@ -170,6 +170,7 @@ var dataVersionScopes = map[int][]parser.AgentType{
 	261: {parser.AgentClaude, parser.AgentCowork, parser.AgentQoder, parser.AgentIcodemate},
 	262: {parser.AgentClaude},
 	263: {parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter},
+	264: {parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter},
 }
 
 // dataVersionSessionScopes optionally narrows a scoped version to sessions
@@ -191,6 +192,7 @@ var dataVersionSessionScopes = map[int]string{
 	// The parent of a nested subagent comes from its sidecar, not its transcript.
 	262: "(id LIKE 'agent-%' OR id LIKE '%~agent-%')",
 	263: "(" + transcriptContains("CommandExecution") + " OR " + transcriptContains("McpToolCall") + ")",
+	264: "(" + transcriptContains("forked_from_id") + " OR " + transcriptContains("parent_thread_id") + ")",
 }
 
 // dataVersionUsageOnlyScopes limits projection upgrades to usage-only archives.
