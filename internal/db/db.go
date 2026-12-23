@@ -852,9 +852,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (264: read Codex forks whose session metadata repeats after the first turn.)
 // (265: skip the token total a Codex fork with copied history repeats.)
 // (266: keep a compaction that comes before the first turn of a Codex fork.)
+// (267: skip the token total a Codex rollout inherits from its history base.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 266
+	dataVersion                         = 267
 )
 
 const archiveOnlyVersionBase = 1 << 20
