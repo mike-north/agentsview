@@ -134,6 +134,13 @@ array. Uses before the first prompt have a null ordinal. Each use has a
 `tool_call` with `message_ordinal`, `call_index`, and the provider's
 `tool_use_id` when available. Repeated uses remain separate.
 
+API version 89 adds an optional `request_sent_at` to messages: the time the
+client recorded sending the model request that produced the response. A retried
+request gives the attempt that was answered. Claude Code records it from version
+2.1.301 on; it is absent when unrecorded, and in the part of a forked session
+copied from its parent. `timestamp` remains the time of the response's last
+record.
+
 The web UI and generated API clients fetch filter options from these shared
 metadata endpoints:
 
