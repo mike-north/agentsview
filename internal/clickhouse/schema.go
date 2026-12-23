@@ -26,8 +26,9 @@ import (
 // typePricingTimes). Version 13 records launcher-link provenance. Version 14
 // adds the fork source of a session. Version 15 records direct skill uses.
 // Version 16 defaults large transcript columns to ZSTD(3). Version 17 records
-// when a model request was sent.
-const SchemaVersion = 17
+// when a model request was sent. Version 18 records the login that created a
+// session.
+const SchemaVersion = 18
 
 // Metadata keys shared by every archive that pushes into the mirror.
 const (
@@ -289,6 +290,7 @@ var mirrorTables = []tableSpec{
 			col("git_branch", tString),
 			col("source_session_id", tString),
 			col("forked_from_session_id", tString),
+			col("account_key", tString),
 			col("source_version", tString),
 			col("group_key", tString),
 			col("transcript_fidelity", tLowString),

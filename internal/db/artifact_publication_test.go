@@ -2050,12 +2050,11 @@ func TestArtifactPublicationQueueIgnoresSessionBookkeepingUpdates(t *testing.T) 
 	assert.Empty(t, artifactExportQueueIDs(t, database))
 }
 
-// TestArtifactPublicationQueueEnqueuesSessionKindOnlyUpdate pins
-// session_kind into the artifact_sessions_update_queue trigger's
-// change-detection list: the field is export-visible via the manifest, so a
-// session-kind-only update on an already-published session must re-enqueue
-// its export.
-func TestArtifactPublicationQueueEnqueuesSessionKindOnlyUpdate(t *testing.T) {
+// TestArtifactPublicationQueueEnqueuesIdentityOnlyUpdate pins session_kind
+// and account_key into the artifact_sessions_update_queue trigger's
+// change-detection list: the manifest exports both, so an update to either on
+// an already-published session must re-enqueue its export.
+func TestArtifactPublicationQueueEnqueuesIdentityOnlyUpdate(t *testing.T) {
 	t.Parallel()
 	database := testDB(t)
 	seedArtifactOrigin(t, database)
@@ -2064,11 +2063,15 @@ func TestArtifactPublicationQueueEnqueuesSessionKindOnlyUpdate(t *testing.T) {
 	}))
 	clearArtifactExportQueue(t, database)
 
-	_, err := database.getWriter().Exec(t.Context(),
-		`UPDATE sessions SET session_kind = 'bg' WHERE id = 'session'`)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"session"}, artifactExportQueueIDs(t, database),
-		"a session-kind-only update must re-enqueue the session for export")
+	for _, update := range []string{
+		`UPDATE sessions SET session_kind = 'bg' WHERE id = 'session'`,
+		`UPDATE sessions SET account_key = 'account' WHERE id = 'session'`,
+	} {
+		clearArtifactExportQueue(t, database)
+		_, err := database.getWriter().Exec(t.Context(), update)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"session"}, artifactExportQueueIDs(t, database), update)
+	}
 }
 
 // TestArtifactExportQueueStaysEmptyWithoutOrigin covers the deviation-1

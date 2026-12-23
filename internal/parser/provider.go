@@ -1163,8 +1163,8 @@ type IncrementalRequest struct {
 	// appended tail forks away from the stored tip and must trigger a
 	// full reparse instead of a naive append.
 	LastEntryUUID string
-	// StoredAgentLabel, StoredEntrypoint and StoredSessionKind are the
-	// session identity values already persisted for this session. Claude
+	// StoredAgentLabel, StoredEntrypoint, StoredSessionKind and
+	// StoredAccountKey are the session identity values already persisted for this session. Claude
 	// identity is first-non-empty-wins across the file, and real CLI
 	// transcripts carry a top-level entrypoint on most lines, so the
 	// incremental parser escalates to a full parse only when an appended
@@ -1172,6 +1172,7 @@ type IncrementalRequest struct {
 	StoredAgentLabel  string
 	StoredEntrypoint  string
 	StoredSessionKind string
+	StoredAccountKey  string
 	// StoredUserMessageCount bounds first-prompt classification to one reparse.
 	StoredUserMessageCount int
 	// StoredClaudeLinearParse mirrors the session's persisted
