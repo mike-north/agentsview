@@ -12314,9 +12314,10 @@ func (e *Engine) rejectSkipCacheWrites(ctx context.Context, writes []skipCacheWr
 }
 
 // markStaleFailedMemberWrite demotes the stored data version of an omnigent
-// session whose write failed. Shared-container members have no per-file mtime
-// to invalidate, so without the demotion a partial write (session row updated,
-// messages not) would compare as unchanged and never be repaired.
+// session whose write failed before its row was stored. Shared-container
+// members have no per-file mtime to invalidate, so without the demotion the
+// failed member would compare as unchanged and never be repaired. Storing the
+// row demotes it already (see UpsertSessionPendingContent).
 func (e *Engine) markStaleFailedMemberWrite(ctx context.Context, pw pendingWrite) {
 	if pw.sourceReserved || pw.sess.Agent != parser.AgentOmnigent || pw.sess.ID == "" {
 		return
@@ -12852,7 +12853,6 @@ func (e *Engine) writeBatchWithOutcomeContext(
 				"write messages for %s: %v",
 				s.ID, werr,
 			)
-			e.markStaleFailedMemberWrite(ctx, pw)
 			outcome.failedSessions++
 			continue
 		}
@@ -12870,7 +12870,6 @@ func (e *Engine) writeBatchWithOutcomeContext(
 				"write usage events for %s: %v",
 				s.ID, err,
 			)
-			e.markStaleFailedMemberWrite(ctx, pw)
 			outcome.failedSessions++
 			continue
 		}
@@ -12884,7 +12883,6 @@ func (e *Engine) writeBatchWithOutcomeContext(
 				"write plan usage for %s: %v",
 				s.ID, err,
 			)
-			e.markStaleFailedMemberWrite(ctx, pw)
 			outcome.failedSessions++
 			continue
 		}
@@ -12898,7 +12896,6 @@ func (e *Engine) writeBatchWithOutcomeContext(
 				"write session total for %s: %v",
 				s.ID, err,
 			)
-			e.markStaleFailedMemberWrite(ctx, pw)
 			outcome.failedSessions++
 			continue
 		}
@@ -12919,7 +12916,6 @@ func (e *Engine) writeBatchWithOutcomeContext(
 			log.Printf(
 				"set data_version for %s: %v", s.ID, err,
 			)
-			e.markStaleFailedMemberWrite(ctx, pw)
 			outcome.failedSessions++
 			continue
 		}
