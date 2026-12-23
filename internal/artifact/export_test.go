@@ -2262,6 +2262,7 @@ func TestExportMessageSegmentVersions(t *testing.T) {
 	plain := db.Message{Role: "user", Content: "ordinary"}
 	prompt := db.Message{Ordinal: 1, Role: "user", Content: "prompt", DialogueText: new("prompt")}
 	skill := db.Message{Ordinal: 1, Role: "user", Content: "review this", DirectSkills: db.SkillInvocations{{SkillName: "review"}, {SkillName: "test"}}}
+	sent := db.Message{Ordinal: 1, Role: "assistant", Content: "answer", RequestSentAt: "2026-12-23T10:00:00Z"}
 	touch := db.Message{Ordinal: 2, Role: "assistant", ToolCalls: []db.ToolCall{{RepositoryTouches: []export.ProjectReference{{DisplayLabel: "app", Resolution: export.ProjectResolutionResolved, Identity: &export.ProjectIdentity{Key: "p1:sha256:" + strings.Repeat("a", 64), RepositoryKey: "repo1:sha256:" + strings.Repeat("b", 64), Kind: export.ProjectKindGitRemote, NormalizedRemote: "example.com/app"}}}}}}
 	for _, tc := range []struct {
 		name            string
@@ -2272,6 +2273,9 @@ func TestExportMessageSegmentVersions(t *testing.T) {
 	}{
 		{
 			name: "direct skills survive a mixed segment", messages: []db.Message{plain, skill, touch}, want: [][]db.Message{{plain, skill, touch}}, versions: []string{`"v":7`},
+		},
+		{
+			name: "request time raises every record to v8", messages: []db.Message{plain, sent, touch}, want: [][]db.Message{{plain, sent, touch}}, versions: []string{`"v":8`},
 		},
 		{
 			name:     "repository reference raises every record to v6",
@@ -2324,6 +2328,7 @@ func TestExportMessageSegmentVersions(t *testing.T) {
 				for j, msg := range decoded {
 					assert.Equal(t, tc.want[i][j].DialogueText, msg.DialogueText)
 					assert.Equal(t, tc.want[i][j].DirectSkills, msg.DirectSkills)
+					assert.Equal(t, tc.want[i][j].RequestSentAt, msg.RequestSentAt)
 				}
 			}
 		})

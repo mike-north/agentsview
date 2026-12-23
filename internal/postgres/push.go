@@ -4216,10 +4216,10 @@ func bulkInsertMessages(
 			provider_id,
 			has_context_tokens, has_output_tokens,
 			claude_message_id, claude_request_id,
-			source_type, source_subtype, prompt_source, direct_skills, source_uuid,
+			source_type, source_subtype, prompt_source, direct_skills, request_sent_at, source_uuid,
 			source_parent_uuid, is_sidechain,
 			is_compact_boundary, dialogue_is_content) VALUES `)
-		const columns = 32
+		const columns = 33
 		args := make([]any, 0, len(batch)*columns)
 		for j, m := range batch {
 			if j > 0 {
@@ -4227,13 +4227,13 @@ func bulkInsertMessages(
 			}
 			p := j*columns + 1
 			fmt.Fprintf(&b,
-				"($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
+				"($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
 				p, p+1, p+2, p+3, p+4,
 				p+5, p+6, p+7, p+8, p+9,
 				p+10, p+11, p+12, p+13, p+14, p+15,
 				p+16, p+17, p+18, p+19, p+20,
 				p+21, p+22, p+23, p+24, p+25, p+26, p+27,
-				p+28, p+29, p+30, p+31,
+				p+28, p+29, p+30, p+31, p+32,
 			)
 			ts, err := optionalSQLiteTimestamp(m.Timestamp)
 			if err != nil {
@@ -4273,6 +4273,7 @@ func bulkInsertMessages(
 				sanitizePG(m.SourceSubtype),
 				sanitizePG(m.PromptSource),
 				m.DirectSkills.Encode(),
+				sanitizePG(m.RequestSentAt),
 				sanitizePG(m.SourceUUID),
 				sanitizePG(m.SourceParentUUID),
 				m.IsSidechain,

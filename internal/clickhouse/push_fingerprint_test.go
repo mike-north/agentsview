@@ -70,6 +70,10 @@ func TestSnapshotFingerprintTracksDialogue(t *testing.T) {
 	assert.NotEqual(t, legacy, withSkill)
 	snapshot.Messages[1].DirectSkills, snapshot.Messages[0].DirectSkills = snapshot.Messages[0].DirectSkills, nil
 	assert.NotEqual(t, withSkill, fingerprint(), "direct uses belong to a specific message")
+	snapshot.Messages[1].DirectSkills = nil
+
+	snapshot.Messages[1].RequestSentAt = "2026-12-23T10:00:00Z"
+	assert.NotEqual(t, legacy, fingerprint())
 }
 
 // TestSnapshotFingerprintSplit checks that the content fingerprint ignores

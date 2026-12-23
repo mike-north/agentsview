@@ -817,6 +817,9 @@ func exportMessageSegmentsToStore(
 			segmentVersion = max(segmentVersion, messageSegmentRepositoryVersion)
 		}
 		if len(message.DirectSkills) > 0 {
+			segmentVersion = max(segmentVersion, messageSegmentSkillsVersion)
+		}
+		if message.RequestSentAt != "" {
 			segmentVersion = messageSegmentFormatVersion
 		}
 		if _, err := io.MultiWriter(spool, hasher).Write(data); err != nil {

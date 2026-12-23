@@ -4417,3 +4417,78 @@ func TestClaudeNestedSubagentParentLateSidecarAndScopedUpgrade(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeRequestTimeScopedUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root := t.TempDir()
+	projectDir := filepath.Join(root, "-workspace-demo")
+	transcript := func(id, request, ref string) []byte {
+		return []byte(testjsonl.JoinJSONL(
+			`{"type":"user","timestamp":"2026-12-20T10:00:00Z","uuid":"u1","sessionId":"`+id+`","cwd":"/workspace/demo","message":{"role":"user","content":"start"}}`,
+			request,
+			`{"type":"assistant","timestamp":"2026-12-20T10:00:05Z","uuid":"a1","parentUuid":"u1","sessionId":"`+id+`","cwd":"/workspace/demo",`+ref+`"message":{"id":"m1","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"done"}],"usage":{"input_tokens":10,"output_tokens":5}}}`,
+		))
+	}
+	timedPath := filepath.Join(projectDir, "timed.jsonl")
+	dbtest.WriteTestFile(t, timedPath, transcript("timed",
+		`{"type":"api-request","sessionId":"timed","id":"r1","timestamp":"2026-12-20T10:00:01.5Z"}`, `"requestRef":"r1",`))
+	dbtest.WriteTestFile(t, filepath.Join(projectDir, "untimed.jsonl"), transcript("untimed",
+		`{"type":"last-prompt","sessionId":"untimed"}`, ""))
+
+	database := dbtest.OpenTestDB(t)
+	cfg := sync.EngineConfig{
+		Machine:                           "local",
+		AgentDirs:                         map[parser.AgentType][]string{parser.AgentClaude: {root}},
+		DisableFilesystemProjectDiscovery: true,
+	}
+	engine := sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	require.Equal(t, 2, engine.SyncAll(ctx, nil).Synced)
+	requireTimes := func(database *db.DB, want string) {
+		t.Helper()
+		for id, sentAt := range map[string]string{"timed": want, "untimed": ""} {
+			messages, err := database.GetAllMessages(ctx, id)
+			require.NoError(t, err)
+			require.Len(t, messages, 2)
+			assert.Equal(t, sentAt, messages[1].RequestSentAt, id)
+			assert.Equal(t, "2026-12-20T10:00:05Z", messages[1].Timestamp, id)
+		}
+	}
+	requireTimes(database, "2026-12-20T10:00:01.5Z")
+
+	engine.Close()
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		for _, statement := range []string{
+			`UPDATE sessions SET data_version = 258`,
+			`ALTER TABLE messages DROP COLUMN request_sent_at`,
+			`PRAGMA user_version = 258`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	dbPath := database.Path()
+	require.NoError(t, database.Close())
+	needsSync, fullRebuild, _, err := db.ArchiveResyncState(ctx, dbPath)
+	require.NoError(t, err)
+	assert.True(t, needsSync)
+	assert.False(t, fullRebuild)
+
+	reopened, err := db.OpenIsolated(ctx, dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	requireTimes(reopened, "")
+	engine = sync.NewEngine(ctx, reopened, cfg)
+	t.Cleanup(engine.Close)
+	stats := engine.SyncAll(ctx, nil)
+	require.Zero(t, stats.Failed)
+	require.Equal(t, 1, stats.Synced, "only the session with request references reparses")
+	requireTimes(reopened, "2026-12-20T10:00:01.5Z")
+	timed, err := reopened.GetSessionFull(ctx, "timed")
+	require.NoError(t, err)
+	require.NotNil(t, timed.FilePath)
+	assert.Equal(t, timedPath, *timed.FilePath)
+}

@@ -70,6 +70,8 @@ type dagEntry struct {
 	lineIndex  int
 	line       string
 	timestamp  time.Time
+	// requestSentAt is the time of the api-request record a response names.
+	requestSentAt time.Time
 	// outputs holds the saved tool outputs that blocks of line name by index.
 	outputs *claudeSavedOutputs
 	// hidden marks copied ancestry a marked fork keeps only as branch
@@ -176,6 +178,7 @@ func claudeParseFile(
 	var (
 		entries          = make([]dagEntry, 0)
 		savedOutputs     = newClaudeSavedOutputs()
+		requests         = make(claudeRequestTimes)
 		attachments      []claudeAttachment
 		hasAnyUUID       bool
 		allHaveUUID      bool
@@ -438,6 +441,7 @@ func claudeParseFile(
 			}
 			continue
 		}
+		requests.note(entryType, lineBytes)
 		if entryType != "user" && entryType != "assistant" {
 			continue
 		}
@@ -507,6 +511,8 @@ func claudeParseFile(
 			timestamp:  ts,
 			outputs:    savedOutputs,
 			hidden:     kept,
+
+			requestSentAt: requests[claudeRequestRef(entryType, lineBytes)],
 		})
 		lineIndex++
 	}
@@ -1127,6 +1133,10 @@ func claudeParseSessionFrom(
 		attachments  []claudeAttachment
 		subagentMap  = make(map[string]string)
 		lineIndex    = startOrdinal
+		requests     = make(claudeRequestTimes)
+		// earlierRequests maps an entry to a request record that the
+		// appended lines do not contain.
+		earlierRequests = make(map[int]string)
 		// Track latest timestamp from all lines, including
 		// non-message events (progress, queue-operation) so
 		// callers can update ended_at even when no new
@@ -1242,11 +1252,17 @@ func claudeParseSessionFrom(
 				}
 				return
 			}
+			requests.note(entryType, []byte(line))
 			if entryType != "user" &&
 				entryType != "assistant" {
 				return
 			}
 			ts := extractTimestamp(line)
+			ref := claudeRequestRef(entryType, []byte(line))
+			sentAt, found := requests[ref]
+			if ref != "" && !found {
+				earlierRequests[len(entries)] = strings.Clone(ref)
+			}
 			entries = append(entries, dagEntry{
 				uuid:       strings.Clone(gjson.Get(line, "uuid").Str),
 				parentUuid: strings.Clone(gjson.Get(line, "parentUuid").Str),
@@ -1255,6 +1271,8 @@ func claudeParseSessionFrom(
 				line:       line,
 				timestamp:  ts,
 				outputs:    savedOutputs,
+
+				requestSentAt: sentAt,
 			})
 			lineIndex++
 		},
@@ -1264,6 +1282,22 @@ func claudeParseSessionFrom(
 			"reading claude %s from offset %d: %w",
 			path, offset, err,
 		)
+	}
+
+	// Claude Code writes the request record before it waits for the response,
+	// so a sync often stores one and reads the other later.
+	if len(earlierRequests) > 0 {
+		complete, err := requests.readBefore(ctx, path, offset)
+		if err != nil {
+			return nil, nil, time.Time{}, 0, err
+		}
+		for i, ref := range earlierRequests {
+			sentAt, found := requests[ref]
+			if !found && !complete {
+				return nil, nil, time.Time{}, 0, needsFullParse(ErrClaudeIncrementalNeedsFullParse, "distant request record")
+			}
+			entries[i].requestSentAt = sentAt
+		}
 	}
 
 	// Merge same-message.id streaming runs exactly as the full parser
@@ -1834,6 +1868,7 @@ func extractMessagesFrom(
 
 		if e.entryType == "assistant" {
 			extractClaudeTokenFields(&msg, e.line)
+			msg.RequestSentAt = e.requestSentAt
 			msg.StopReason = strings.Clone(gjson.Get(e.line, "message.stop_reason").Str)
 		}
 
@@ -3352,6 +3387,7 @@ func extractMessagesContext(
 
 		if e.entryType == "assistant" {
 			extractClaudeTokenFields(&msg, e.line)
+			msg.RequestSentAt = e.requestSentAt
 			msg.StopReason = strings.Clone(gjson.Get(e.line, "message.stop_reason").Str)
 		}
 
@@ -3390,6 +3426,7 @@ func claudeBlankUsageMessage(e dagEntry, ordinal int) (ParsedMessage, bool) {
 		SourceUUID:         e.uuid,
 		SourceParentUUID:   e.parentUuid,
 		IsSidechain:        gjson.Get(e.line, "isSidechain").Bool(),
+		RequestSentAt:      e.requestSentAt,
 		tokenPresenceKnown: true,
 	}
 	extractClaudeTokenFields(&msg, e.line)

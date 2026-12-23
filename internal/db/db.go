@@ -844,9 +844,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (256: protect inherited project assignments from older writers.)
 // (257: file nested Claude subagents under the subagent that started them.)
 // (258: record when Codex commands and MCP calls ran.)
+// (259: record when Claude Code sent the request for each response.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 258
+	dataVersion                         = 259
 )
 
 const archiveOnlyVersionBase = 1 << 20
@@ -3315,6 +3316,10 @@ func schemaColumnMigrations() []schemaColumnMigration {
 		{
 			"messages", "direct_skills",
 			"ALTER TABLE messages ADD COLUMN direct_skills TEXT NOT NULL DEFAULT ''",
+		},
+		{
+			"messages", "request_sent_at",
+			"ALTER TABLE messages ADD COLUMN request_sent_at TEXT NOT NULL DEFAULT ''",
 		},
 		{
 			"messages", "source_uuid",

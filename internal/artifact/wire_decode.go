@@ -440,6 +440,7 @@ func (m segmentMessage) dbMessage() db.Message {
 		IsCompactBoundary: m.IsCompactBoundary,
 		PromptSource:      m.PromptSource,
 		DirectSkills:      m.DirectSkills,
+		RequestSentAt:     m.RequestSentAt,
 	}
 	if m.DialogueIsContent {
 		msg.DialogueText = &msg.Content

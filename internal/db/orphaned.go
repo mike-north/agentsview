@@ -2476,6 +2476,10 @@ func reconcileTranscriptRevisionsTx(
 	if !oldDBHasColumn(ctx, tx, "messages", "direct_skills") {
 		oldSkills = "''"
 	}
+	oldRequestSentAt := "request_sent_at"
+	if !oldDBHasColumn(ctx, tx, "messages", "request_sent_at") {
+		oldRequestSentAt = "''"
+	}
 	oldReasoningEffort := "reasoning_effort"
 	if !oldDBHasColumn(ctx, tx, "messages", "reasoning_effort") {
 		oldReasoningEffort = "''"
@@ -2491,7 +2495,7 @@ func reconcileTranscriptRevisionsTx(
 						claude_message_id, claude_request_id, source_uuid,
 						context_tokens, output_tokens, has_context_tokens,
 						has_output_tokens, source_subtype, prompt_source,
-						is_compact_boundary, direct_skills
+						is_compact_boundary, direct_skills, request_sent_at
 					FROM main.messages WHERE session_id = current.id
 					EXCEPT
 					SELECT ordinal, role, content, thinking_text, timestamp,
@@ -2499,7 +2503,7 @@ func reconcileTranscriptRevisionsTx(
 						claude_message_id, claude_request_id, source_uuid,
 						context_tokens, output_tokens, has_context_tokens,
 						has_output_tokens, source_subtype, prompt_source,
-						is_compact_boundary, %s
+						is_compact_boundary, %s, %s
 					FROM old_db.messages WHERE session_id = current.id
 				)
 				AND NOT EXISTS (
@@ -2508,7 +2512,7 @@ func reconcileTranscriptRevisionsTx(
 						claude_message_id, claude_request_id, source_uuid,
 						context_tokens, output_tokens, has_context_tokens,
 						has_output_tokens, source_subtype, prompt_source,
-						is_compact_boundary, %s
+						is_compact_boundary, %s, %s
 					FROM old_db.messages WHERE session_id = current.id
 					EXCEPT
 					SELECT ordinal, role, content, thinking_text, timestamp,
@@ -2516,7 +2520,7 @@ func reconcileTranscriptRevisionsTx(
 						claude_message_id, claude_request_id, source_uuid,
 						context_tokens, output_tokens, has_context_tokens,
 						has_output_tokens, source_subtype, prompt_source,
-						is_compact_boundary, direct_skills
+						is_compact_boundary, direct_skills, request_sent_at
 					FROM main.messages WHERE session_id = current.id
 				)
 				AND NOT EXISTS (
@@ -2579,7 +2583,8 @@ func reconcileTranscriptRevisionsTx(
 		)
 		WHERE EXISTS (
 			SELECT 1 FROM old_db.sessions AS old WHERE old.id = current.id
-		)`, oldReasoningEffort, oldSkills, oldReasoningEffort, oldSkills))
+		)`, oldReasoningEffort, oldSkills, oldRequestSentAt,
+		oldReasoningEffort, oldSkills, oldRequestSentAt))
 	return err
 }
 
@@ -2726,7 +2731,7 @@ FROM old_db.branch_pushes p JOIN `+tempIDsTable+` copied ON copied.source_id=p.s
 		"output_tokens", "provider_id", "has_context_tokens",
 		"has_output_tokens",
 		"claude_message_id", "claude_request_id",
-		"source_type", "source_subtype", "prompt_source", "direct_skills",
+		"source_type", "source_subtype", "prompt_source", "direct_skills", "request_sent_at",
 		"source_uuid", "source_parent_uuid",
 		"is_sidechain", "is_compact_boundary",
 		"thinking_text", "dialogue_text", "dialogue_is_content",
