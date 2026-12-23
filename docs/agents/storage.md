@@ -507,6 +507,18 @@ stored session has `is_truncated` set, because a truncated full parse records
 the raw file size including its unfinished final line. While a Claude parse
 reports truncation, omitted fork branches are not tombstoned as source-missing.
 
+### Session row before content
+
+A full write that isn't one transaction stores the session row first, with the
+new file size, hash, and message count, and its messages afterwards. The pending
+upserts (`UpsertSessionPendingContent` and
+`UpsertSessionPendingContentWithProjectIdentity`) drop `data_version` below
+current in the same transaction, and `SetSessionDataVersion` restores it after
+every dependent write. If the process is killed or a write fails in between, the
+next sync parses the source again instead of treating the unfinished session as
+unchanged. New write paths must keep this order or use one transaction.
+`TestInterruptedFullWriteIsRepaired` covers it.
+
 ### Codex deletion scope
 
 Before data version 131, deleting a Codex-format thread excluded all its rollout

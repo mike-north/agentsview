@@ -2149,6 +2149,8 @@ func (db *DB) UpsertSession(ctx context.Context, s Session) error {
 // UpsertSessionPendingContent inserts or updates the session row without
 // clearing source-missing state. Full content writers call
 // ClearSessionSourceMissing only after every required dependent write lands.
+// The row's data version drops below current until SetSessionDataVersion, so a
+// write that stops in between leaves a session the next sync parses again.
 // The returned bool reports whether the row was source-missing before the
 // upsert, so callers can replace rather than append its retained content.
 func (db *DB) UpsertSessionPendingContent(ctx context.Context, s Session) (bool, error) {
@@ -2186,10 +2188,28 @@ func (db *DB) upsertSessionWithOptions(ctx context.Context,
 	if err != nil {
 		return result, err
 	}
+	if !reviveSourceMissing {
+		if err := markSessionContentPendingTx(ctx, tx, s.ID); err != nil {
+			return sessionUpsertResult{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return result, fmt.Errorf("committing session upsert: %w", err)
 	}
 	return result, nil
+}
+
+// markSessionContentPendingTx keeps a session row from claiming content that a
+// later transaction still has to store. The row already holds the new file size
+// and hash, so its data version is the only sign that the source needs a parse.
+func markSessionContentPendingTx(ctx context.Context, tx *sql.Tx, id string) error {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE sessions SET data_version = ? WHERE id = ? AND data_version >= ?`,
+		max(dataVersion-1, 0), id, dataVersion,
+	); err != nil {
+		return fmt.Errorf("marking content of session %s pending: %w", id, err)
+	}
+	return nil
 }
 
 func (db *DB) upsertSessionTx(ctx context.Context, tx *sql.Tx, s Session, reviveSourceMissing bool) (sessionUpsertResult, error) {

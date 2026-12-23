@@ -895,6 +895,11 @@ func (db *DB) upsertSessionWithProjectIdentity(ctx context.Context,
 	if err := result.reconcileProjectIdentityTx(ctx, tx, s, obs.Project); err != nil {
 		return sessionUpsertResult{}, err
 	}
+	if !reviveSourceMissing {
+		if err := markSessionContentPendingTx(ctx, tx, s.ID); err != nil {
+			return sessionUpsertResult{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return sessionUpsertResult{},
 			fmt.Errorf("committing session identity upsert: %w", err)
