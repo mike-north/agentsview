@@ -137,7 +137,7 @@ func TestCodexParentTurnCacheClonesKeysAndMetadata(t *testing.T) {
 		`{"timestamp":"2026-11-01T00:00:01Z","type":"turn_context","payload":{"turn_id":"turn-0","model":"gpt-5","effort":"high","developer_instructions":%q}}`,
 		strings.Repeat("x", 1024),
 	)
-	turnID, ok := codexTurnContextID(rawLine)
+	turnID, ok := codexLineTurnStart(rawLine)
 	require.True(t, ok)
 	assert.Equal(t, "turn-0", turnID)
 	assertStringNotAliasingLine(t, rawLine, turnID, "parent turn_id")

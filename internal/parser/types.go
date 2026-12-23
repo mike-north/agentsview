@@ -1652,8 +1652,8 @@ type CodexForkInfo struct {
 	ParentID    string
 	Resolved    bool
 	ParentTurns map[string]struct{}
-	// TurnContexts contains every source turn ID, including empty IDs and
-	// contexts suppressed as replay, in source order.
+	// TurnContexts contains every source turn ID, including empty IDs, turns
+	// without a turn_context, and turns suppressed as replay, in source order.
 	TurnContexts []string
 }
 
@@ -1664,7 +1664,7 @@ type CodexMessageOrigin struct {
 	TurnID string
 	InTurn bool
 	// TurnContext is the 1-based index in CodexForkInfo.TurnContexts.
-	// Zero identifies a record before the first turn context.
+	// Zero identifies a record before the first turn.
 	TurnContext int
 }
 

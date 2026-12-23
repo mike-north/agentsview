@@ -71,6 +71,8 @@ type codexSessionBuilder struct {
 	sourceTurnID       string
 	sourceInTurn       bool
 	sourceTurnContexts []string
+	// sourceStartedTurnID names a started turn until its first turn_context.
+	sourceStartedTurnID string
 	// sourceTimestamp is the envelope timestamp of the line being processed.
 	sourceTimestamp time.Time
 	codexCursorState
@@ -217,10 +219,10 @@ func (g *codexForkGate) suppresses(
 	payload gjson.Result,
 	parentTurnIDs map[string]struct{},
 ) bool {
-	if lineType != codexTypeTurnContext {
+	tid, starts := codexTurnStart(lineType, payload)
+	if !starts {
 		return g.active
 	}
-	tid := payload.Get("turn_id").Str
 	_, replayed := parentTurnIDs[tid]
 	if !g.active && tid == "" {
 		// Older Codex wrote no turn ids, so a missing one matches nothing.
@@ -228,6 +230,17 @@ func (g *codexForkGate) suppresses(
 	}
 	g.active = replayed
 	return replayed
+}
+
+// codexTurnStart returns the turn ID of a line that starts a turn. Every turn
+// begins with task_started. Regular turns add a turn_context next, which a
+// compaction writes late or not at all. Older Codex wrote no ID in either.
+func codexTurnStart(lineType string, payload gjson.Result) (string, bool) {
+	turnID := payload.Get("turn_id").Str
+	if lineType == codexTypeTurnContext {
+		return turnID, true
+	}
+	return turnID, lineType == codexTypeEventMsg && turnID != "" && payload.Get("type").Str == "task_started"
 }
 
 type codexToolCallRef struct {
@@ -410,8 +423,17 @@ func (b *codexSessionBuilder) processLine(ctx context.Context,
 	}
 	if lineType == codexTypeTurnContext {
 		b.sourceTurnID = strings.Clone(gjson.Get(line, "payload.turn_id").Str)
-		b.sourceTurnContexts = append(b.sourceTurnContexts, b.sourceTurnID)
 		b.sourceInTurn = true
+	}
+	if turnID, starts := codexTurnStart(lineType, gjson.Get(line, "payload")); starts {
+		// The first turn_context of a started turn names the same turn.
+		if lineType != codexTypeTurnContext || b.sourceStartedTurnID != turnID || turnID == "" {
+			b.sourceTurnContexts = append(b.sourceTurnContexts, strings.Clone(turnID))
+		}
+		b.sourceStartedTurnID = ""
+		if lineType != codexTypeTurnContext {
+			b.sourceStartedTurnID = strings.Clone(turnID)
+		}
 	}
 	tsStr := gjson.Get(line, "timestamp").Str
 	ts := parseTimestamp(tsStr)
@@ -2466,7 +2488,7 @@ func (p *codexProvider) parentTurnResolver(
 		turnIDs := make(map[string]struct{})
 		for _, path := range paths {
 			_, err := readCodexJSONLFromContext(ctx, path, 0, func(line string) {
-				if turnID, ok := codexTurnContextID(line); ok {
+				if turnID, ok := codexLineTurnStart(line); ok {
 					turnIDs[turnID] = struct{}{}
 				}
 			})
@@ -2479,13 +2501,11 @@ func (p *codexProvider) parentTurnResolver(
 	}
 }
 
-func codexTurnContextID(line string) (string, bool) {
-	if gjson.Get(line, "type").Str != codexTypeTurnContext {
-		return "", false
-	}
+func codexLineTurnStart(line string) (string, bool) {
+	turnID, ok := codexTurnStart(gjson.Get(line, "type").Str, gjson.Get(line, "payload"))
 	// Clone the turn ID so the cached set does not pin the full
 	// turn_context line (which can hold large developer instructions).
-	return strings.Clone(gjson.Get(line, "payload.turn_id").Str), true
+	return strings.Clone(turnID), ok
 }
 
 func (p *codexProvider) parentInventoryContext(ctx context.Context) context.Context {
