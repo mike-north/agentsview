@@ -1051,7 +1051,7 @@ func (e *Engine) processProviderFile(
 			case parser.AgentCodex:
 				indexChanged, indexVerified = e.codexCachedIndexSessionNameState(ctx, file.Path)
 			case parser.AgentClaude:
-				indexChanged = e.claudeSubagentMetaTitleChanged(ctx, file.Path)
+				indexChanged = e.claudeSubagentMetaChanged(ctx, file.Path)
 			default:
 			}
 			if !cacheFresh {

@@ -10960,7 +10960,7 @@ func (e *Engine) providerSourceUnchangedInDB(
 		DataVersion: e.db.GetDataVersionByAgentPath(ctx, lookupPath, string(agent)),
 	}
 	fresh := providerSourceMetadataFresh(stored)
-	if fresh && agent == parser.AgentClaude && e.claudeSubagentMetaTitleChanged(ctx, providerDiscoveredPath(source)) {
+	if fresh && agent == parser.AgentClaude && e.claudeSubagentMetaChanged(ctx, providerDiscoveredPath(source)) {
 		fresh = false
 	}
 	if fresh {
@@ -10969,7 +10969,7 @@ func (e *Engine) providerSourceUnchangedInDB(
 	return fresh
 }
 
-// claudeSubagentMetaTitleChanged reports whether a Claude subagent transcript's
+// claudeSubagentMetaChanged reports whether a Claude subagent transcript's
 // sibling .meta.json sidecar (or any continuation sibling's sidecar) requires
 // a full reparse. Local sources compare per-file stat digests stored in
 // provider_freshness; path-rewritten remote imports compare content-based
@@ -10977,7 +10977,7 @@ func (e *Engine) providerSourceUnchangedInDB(
 // redundant reparses while edits and deletions refresh stored titles. When no
 // digest is stored yet, it falls back to checking whether any companion
 // description exists for an unnamed stored session.
-func (e *Engine) claudeSubagentMetaTitleChanged(
+func (e *Engine) claudeSubagentMetaChanged(
 	ctx context.Context, path string,
 ) bool {
 	metaPath, ok := parser.ClaudeSubagentMetaPath(path)
@@ -10986,9 +10986,6 @@ func (e *Engine) claudeSubagentMetaTitleChanged(
 	}
 	if _, err := parser.ClaudeSubagentMetaPaths(ctx, path); err != nil {
 		return true
-	}
-	if e.db.ArchiveContent().UsageOnly() {
-		return false
 	}
 	lookupMetaPath := metaPath
 	var currentDigest uint64
@@ -11017,6 +11014,10 @@ func (e *Engine) claudeSubagentMetaTitleChanged(
 		if e.pathRewriter != nil {
 			return true
 		}
+	}
+	// Usage-only archives store no titles, so an unnamed session says nothing.
+	if e.db.ArchiveContent().UsageOnly() {
+		return false
 	}
 	descs := parser.ClaudeSubagentMetaDescriptions(ctx, path)
 	if !slices.ContainsFunc(descs, func(d string) bool { return d != "" }) {
@@ -11190,7 +11191,7 @@ func (e *Engine) providerSingleSessionFresh(
 	if sessionID == "" {
 		return 0, false, false, false
 	}
-	if e.claudeSubagentMetaTitleChanged(ctx, path) {
+	if e.claudeSubagentMetaChanged(ctx, path) {
 		return 0, false, true, false
 	}
 	lookupPath := path

@@ -117,10 +117,10 @@ type claudeParseOptions struct {
 	// (/rename command or custom-title) keeps priority; sessionName remains a
 	// compatible-only field.
 	aiTitleFallback bool
-	// subagentMetaTitle falls back to the description in a Claude subagent's
-	// sibling agent-<id>.meta.json sidecar when the transcript carries no
-	// title of its own.
-	subagentMetaTitle bool
+	// subagentMeta reads a Claude subagent's sibling agent-<id>.meta.json
+	// sidecar: its description when the transcript carries no title of its
+	// own, and the subagent that started a nested one.
+	subagentMeta bool
 	// claudeCode marks a transcript Claude Code wrote.
 	claudeCode bool
 }

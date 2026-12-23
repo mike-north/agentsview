@@ -1,0 +1,9 @@
+{
+  "version": 256,
+  "digest": "668aee533ea26ff86cb99ca555624018788af3ea00aed6b14d78687550b14244",
+  "providers": {
+    "claude": {
+      "project/valid_session/subagents/agent-nested.jsonl": "b110da77096a812a60cd5f1a3cd86c674cedf31a78ba8d7bf8cdcead9f306980"
+    }
+  }
+}

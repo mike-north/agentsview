@@ -2111,3 +2111,75 @@ func BenchmarkClaudeProviderParseSavedToolResult(b *testing.B) {
 		require.Equal(b, len(payload), messages[2].ToolResults[0].ContentLength)
 	}
 }
+
+func TestClaudeNestedSubagentParent(t *testing.T) {
+	t.Parallel()
+	subagents := filepath.Join("proj", "parent-1", "subagents")
+	tests := []struct {
+		name       string
+		relPath    string
+		metaJSON   string
+		wantParent string
+	}{
+		{
+			name:       "nested subagent belongs to the subagent that started it",
+			relPath:    filepath.Join(subagents, "agent-b2.jsonl"),
+			metaJSON:   `{"toolUseId":"toolu_2","parentAgentId":"a1","spawnDepth":2}`,
+			wantParent: "agent-a1",
+		},
+		{
+			name:       "nested workflow subagent belongs to the subagent that started it",
+			relPath:    filepath.Join(subagents, "workflows", "wf-1", "agent-b2.jsonl"),
+			metaJSON:   `{"parentAgentId":"a1","spawnDepth":2}`,
+			wantParent: "agent-a1",
+		},
+		{
+			name:       "direct subagent belongs to the main session",
+			relPath:    filepath.Join(subagents, "agent-b2.jsonl"),
+			metaJSON:   `{"toolUseId":"toolu_1","spawnDepth":1}`,
+			wantParent: "parent-1",
+		},
+		{
+			name:       "subagent without a sidecar belongs to the main session",
+			relPath:    filepath.Join(subagents, "agent-b2.jsonl"),
+			wantParent: "parent-1",
+		},
+		{
+			name:       "unusable parent ID falls back to the main session",
+			relPath:    filepath.Join(subagents, "agent-b2.jsonl"),
+			metaJSON:   `{"parentAgentId":"../a1"}`,
+			wantParent: "parent-1",
+		},
+		{
+			name:     "top-level session ignores a sidecar",
+			relPath:  filepath.Join("proj", "session-root.jsonl"),
+			metaJSON: `{"parentAgentId":"a1"}`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			jsonlPath := filepath.Join(root, tc.relPath)
+			// Rows of a subagent at any depth carry the main session's ID.
+			sessionID := "parent-1"
+			if tc.wantParent == "" {
+				sessionID = "session-root"
+			}
+			writeSourceFile(t, jsonlPath, `{"type":"user","timestamp":"`+tsEarly+`","uuid":"u1","sessionId":"`+sessionID+`","message":{"role":"user","content":"work"}}`+"\n")
+			if tc.metaJSON != "" {
+				writeSourceFile(t, strings.TrimSuffix(jsonlPath, ".jsonl")+".meta.json", tc.metaJSON)
+			}
+			provider, ok := NewProvider(AgentClaude, ProviderConfig{Roots: []string{root}, Machine: "devbox"})
+			require.True(t, ok)
+			sources, err := provider.Discover(t.Context())
+			require.NoError(t, err)
+			require.Len(t, sources, 1)
+
+			outcome, err := provider.Parse(t.Context(), ParseRequest{Source: sources[0], Machine: "devbox"})
+			require.NoError(t, err)
+			require.Len(t, outcome.Results, 1)
+			assert.Equal(t, tc.wantParent, outcome.Results[0].Result.Session.ParentSessionID)
+		})
+	}
+}
