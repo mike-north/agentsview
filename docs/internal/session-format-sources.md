@@ -1170,6 +1170,28 @@ fixtures retain this field; missing identities remain source-local.
   `TestCodexRecordMirrorAfterCompactionCountsEachResponseOnce`, and
   `TestCodexPostCompactionIncrementalMatchesFullParse` cover these cases.
 
+- **Inherited token totals (checked 2026-12-23 with files written by eleven
+  Codex versions from 0.110.0 through 0.179.0):** Codex starts a fork from its
+  parent's last `token_count` info
+  ([session/mod.rs](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/session/mod.rs#L2058-L2104))
+  and writes that info again before the fork's first response completes. When
+  the service reports rate limits, versions through 0.125.0 do so at the start
+  of every turn. Versions from 0.133.0 do so when the turn is interrupted. In
+  a rollout with copied history, the repeat is identical to the last copied
+  `token_count`, so the parser keeps that key across the fork boundary. A
+  rollout that names its parent in `history_base` has no copy to compare with.
+  Versions from 0.154.0 carry the parent's total over and write a
+  `token_usage_record` for every response, so a first `token_count` without a
+  record and with a total above its own usage adds no response. Versions
+  0.152.0 through 0.153.4 start the total at zero, so their first response
+  counts. A fork stopped before its first response still counts one response
+  too many when its parent had exactly one, because the repeated total then
+  equals the call's own usage. Checkpoint version 12 records whether the file
+  has a `history_base`. Data version 261 reparses sessions whose transcript
+  names a fork, base, or parent thread. `TestCodexForkSkipsInheritedTokenCount`
+  and `TestCodexInheritedTokenCountUpgradeReparsesOnlyContinuedSessions` cover
+  these cases.
+
 - **Archived shell argv:** Older Codex shell calls record `command` as an
   argument array, including `bash -lc` scripts. Commit links read these arrays
   as shell words. Data version 170 reparses Codex sources.

@@ -4567,3 +4567,78 @@ func TestSessionAccountScopedUpgrade(t *testing.T) {
 	require.Equal(t, 2, stats.Synced, "only sessions that name a login reparse")
 	requireAccounts(reopened, claudeKey, codexKey)
 }
+
+func TestCodexInheritedTokenCountUpgradeReparsesOnlyContinuedSessions(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	const (
+		parentID     = "codex:0198c0de-0000-7000-8000-000000026110"
+		copiedID     = "codex:0198c0de-0000-7000-8000-000000026111"
+		referencedID = "codex:0198c0de-0000-7000-8000-000000026112"
+	)
+	files, err := filepath.Glob(filepath.Join("..", "parser", "testdata", "data-version-corpus", "codex", "2026", "12", "23", "*-00000002611[0-2].jsonl"))
+	require.NoError(t, err)
+	require.Len(t, files, 3)
+	for _, file := range files {
+		content, err := os.ReadFile(file)
+		require.NoError(t, err)
+		dbtest.WriteTestFile(t, filepath.Join(root, "2026", "12", "23", filepath.Base(file)), content)
+	}
+
+	database := dbtest.OpenTestDB(t)
+	cfg := sync.EngineConfig{
+		Machine:                           "local",
+		AgentDirs:                         map[parser.AgentType][]string{parser.AgentCodex: {root}},
+		DisableFilesystemProjectDiscovery: true,
+	}
+	engine := sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	require.Equal(t, 3, engine.SyncAll(ctx, nil).Synced)
+	outputTokens := func(database *db.DB) map[string]int {
+		t.Helper()
+		totals := map[string]int{}
+		for _, id := range []string{parentID, copiedID, referencedID} {
+			messages, err := database.GetAllMessages(ctx, id)
+			require.NoError(t, err)
+			for _, message := range messages {
+				totals[id] += message.OutputTokens
+			}
+		}
+		return totals
+	}
+	want := map[string]int{parentID: 150, copiedID: 30, referencedID: 0}
+	require.Equal(t, want, outputTokens(database))
+	engine.Close()
+
+	// Version 260 stored the parent's last response again in both forks.
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		for _, id := range []string{copiedID, referencedID} {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO messages (session_id, ordinal, role, content, timestamp, content_length, is_system, model, token_usage, output_tokens, has_output_tokens)
+				SELECT ?, MAX(ordinal) + 1, 'assistant', '', '2026-12-23T12:05:03Z', 0, 1, 'gpt-5.4', '{"input_tokens":200,"cache_read_input_tokens":1000,"output_tokens":50}', 50, 1
+				FROM messages WHERE session_id = ?`, id, id); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET data_version = 260`); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `PRAGMA user_version = 260`)
+		return err
+	}))
+	dbPath := database.Path()
+	require.NoError(t, database.Close())
+	_, fullRebuild, _, err := db.ArchiveResyncState(ctx, dbPath)
+	require.NoError(t, err)
+	assert.False(t, fullRebuild)
+
+	reopened, err := db.OpenIsolated(ctx, dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	require.Equal(t, map[string]int{parentID: 150, copiedID: 80, referencedID: 50}, outputTokens(reopened))
+	engine = sync.NewEngine(ctx, reopened, cfg)
+	t.Cleanup(engine.Close)
+	stats := engine.SyncAll(ctx, nil)
+	require.Zero(t, stats.Failed)
+	require.Equal(t, 2, stats.Synced, "only sessions that continue another thread reparse")
+	assert.Equal(t, want, outputTokens(reopened))
+}

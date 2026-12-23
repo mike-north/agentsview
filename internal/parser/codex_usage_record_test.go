@@ -967,3 +967,106 @@ func TestCodexPostCompactionIncrementalMatchesFullParse(t *testing.T) {
 		})
 	}
 }
+
+// Codex seeds a fork with its parent's last token_count info and writes that
+// info again before the fork's first response completes: up to 0.125 at the
+// start of every turn, and in newer versions when the turn is interrupted.
+func TestCodexForkSkipsInheritedTokenCount(t *testing.T) {
+	const (
+		parentID = "0198c0de-0000-7000-8000-000000026110"
+		forkID   = "0198c0de-0000-7000-8000-000000026111"
+	)
+	turn := func(id string) string {
+		return mustCodexLine(t, map[string]any{
+			"type": "turn_context", "timestamp": tsEarlyS1,
+			"payload": map[string]any{"turn_id": id, "cwd": "/workspace/project", "model": "gpt-5.4"},
+		})
+	}
+	parent := []string{
+		testjsonl.CodexSessionMetaJSON(parentID, "/workspace/project", "codex_cli_rs", tsEarly),
+		turn("parent-turn"),
+		testjsonl.CodexMsgJSON("user", "parent prompt", tsEarlyS1),
+		testjsonl.CodexMsgJSON("assistant", "first", tsEarlyS5),
+		codexUsageCountLineWithTotals(t, tsEarlyS5, 100, 40, 12, 5, 112, 100, 40, 12, 5, 112),
+		testjsonl.CodexMsgJSON("assistant", "second", tsEarlyS5),
+		codexUsageCountLineWithTotals(t, tsEarlyS5, 300, 100, 32, 9, 332, 200, 60, 20, 4, 220),
+	}
+	inherited := codexUsageCountLineWithTotals(t, tsLate, 300, 100, 32, 9, 332, 200, 60, 20, 4, 220)
+	reply := testjsonl.CodexMsgJSON("assistant", "fork reply", tsLate)
+	record := codexUsageRecordLineWithThreadTotal(t, tsLate, "response-3", 562, 210, 80, 20, 4, 230)
+	continuedTotal := codexUsageCountLineWithTotals(t, tsLate, 510, 180, 52, 13, 562, 210, 80, 20, 4, 230)
+	restartedTotal := codexUsageCountLineWithTotals(t, tsLate, 210, 80, 20, 4, 230, 210, 80, 20, 4, 230)
+
+	for _, tc := range []struct {
+		name       string
+		referenced bool // names the parent rollout in history_base instead of copying it
+		rows       []string
+		want       int
+	}{
+		{name: "copied fork stopped before a response", rows: []string{inherited}, want: 0},
+		{name: "copied fork repeats the total before its response", rows: []string{inherited, reply, continuedTotal}, want: 1},
+		{name: "copied fork response", rows: []string{reply, continuedTotal}, want: 1},
+		{name: "referenced fork stopped before a response", referenced: true, rows: []string{inherited}, want: 0},
+		{name: "referenced fork answers after a stopped turn", referenced: true, rows: []string{inherited, reply, record, continuedTotal}, want: 1},
+		{name: "referenced fork response", referenced: true, rows: []string{reply, record, continuedTotal}, want: 1},
+		{name: "referenced fork response without a record", referenced: true, rows: []string{reply, restartedTotal}, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			meta := map[string]any{
+				"id": forkID, "cwd": "/workspace/project", "originator": "codex_cli_rs", "forked_from_id": parentID,
+			}
+			history := parent
+			if tc.referenced {
+				meta["history_base"] = map[string]any{"thread_id": parentID, "end_ordinal_exclusive": 7}
+				history = nil
+			}
+			lines := append([]string{mustCodexLine(t, map[string]any{
+				"type": "session_meta", "timestamp": tsEarlyS5, "payload": meta,
+			})}, history...)
+			lines = append(lines, turn("fork-turn"), testjsonl.CodexMsgJSON("user", "fork prompt", tsLate))
+			prefix, tail := testjsonl.JoinJSONL(lines...), testjsonl.JoinJSONL(tc.rows...)
+
+			root := t.TempDir()
+			writeCodexProviderSessionContent(t, root, parentID, testjsonl.JoinJSONL(parent...))
+			path := writeCodexProviderSessionContent(t, root, forkID, prefix)
+			provider, ok := NewProvider(AgentCodex, ProviderConfig{Roots: []string{root}})
+			require.True(t, ok)
+			source := requireCodexProviderSource(t, provider, forkID)
+			ctx := WithoutFilesystemProjectDiscovery(t.Context())
+			parse := func() ParseResult {
+				fingerprint, err := provider.Fingerprint(ctx, source)
+				require.NoError(t, err)
+				outcome, err := provider.Parse(ctx, ParseRequest{Source: source, Fingerprint: fingerprint})
+				require.NoError(t, err)
+				require.Len(t, outcome.Results, 1)
+				return outcome.Results[0].Result
+			}
+			usageRows := func(messages []ParsedMessage) (rows int) {
+				for _, message := range messages {
+					if len(message.TokenUsage) > 0 {
+						rows++
+					}
+				}
+				return rows
+			}
+
+			before := parse()
+			require.NotEmpty(t, before.Checkpoint)
+			appendCodexProviderContent(t, path, tail)
+			assert.Equal(t, tc.want, usageRows(parse().Messages), "full parse")
+
+			// Resume from the stored checkpoint, not the in-memory cursor.
+			provider.(*codexProvider).cursorCache = newProductionCodexCursorCache()
+			fingerprint, err := provider.Fingerprint(ctx, source)
+			require.NoError(t, err)
+			resumed, status, err := provider.ParseIncremental(ctx, IncrementalRequest{
+				Source: source, Fingerprint: fingerprint, SessionID: "codex:" + forkID,
+				Offset: int64(len(prefix)), StartOrdinal: len(before.Messages),
+				Seed: before.Checkpoint, StoredUsageTargetsExact: true,
+			})
+			require.NoError(t, err)
+			require.Equal(t, IncrementalApplied, status)
+			assert.Equal(t, tc.want, usageRows(resumed.Messages), "resumed parse")
+		})
+	}
+}

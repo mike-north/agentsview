@@ -22,6 +22,8 @@ const (
 	// codexCursorCheckpointVersion is the wire version for the persisted
 	// cursor encoding. Bump when the encoding changes; decode failures fall
 	// back to a full parse.
+	// Version 12 persists whether the file continues history stored in another
+	// rollout, so the first token_count after a resume can still be inherited.
 	// Version 11 persists whether the active turn was imported.
 	// Version 10 persists pendingUsageRecordTotal so an incremental resume
 	// split between a compaction token_usage_record and its compacted line can
@@ -39,7 +41,7 @@ const (
 	// full parsing; version 2 retained the oldest unresolved occurrence.
 	// The fork replay gate is process-only state: it is re-armed from the
 	// transcript on every parse and is not part of the persisted cursor.
-	codexCursorCheckpointVersion   = 11
+	codexCursorCheckpointVersion   = 12
 	codexCursorCheckpointMaxString = 1 << 20
 
 	// Account for the map bucket, list element, pointers, string headers, and
@@ -90,6 +92,7 @@ type codexCursorState struct {
 	lastTokenUsageResponseID           string
 	pendingUsageRecordResponseID       string
 	pendingUsageRecord                 bool
+	continuesHistoryBase               bool // session_meta names a history_base rollout
 	forkGate                           codexForkGate
 	lastTaskEvent                      string
 	pendingCalls                       [codexCursorMaxPendingCalls]codexPendingToolCall
@@ -157,6 +160,9 @@ func (s *codexCursorState) MarshalBinary() ([]byte, error) {
 	}
 	if s.importedTurn {
 		flags |= 1 << 8
+	}
+	if s.continuesHistoryBase {
+		flags |= 1 << 9
 	}
 	if err := write(flags); err != nil {
 		return nil, err
@@ -292,6 +298,7 @@ func (s *codexCursorState) UnmarshalBinary(data []byte) error {
 	s.lastTokenCountTotalKnown = flags&(1<<6) != 0
 	s.pendingUsageRecordThreadTotalKnown = flags&(1<<7) != 0
 	s.importedTurn = flags&(1<<8) != 0
+	s.continuesHistoryBase = flags&(1<<9) != 0
 	if err := read(&s.lastTokenUsageDigest); err != nil {
 		return err
 	}
@@ -515,15 +522,15 @@ func (s *codexCursorState) observeCompacted(compactionResponseID string) {
 	s.expirePendingUsageRecord()
 }
 
-// clearUsageDedupKeys resets record and token_count dedup keys at a fork's
-// parent-to-child boundary while preserving the cumulative token_count
-// baseline seeded from suppressed parent replay.
-func (s *codexCursorState) clearUsageDedupKeys() {
+// clearUsageRecordKeys resets the record dedup keys at a fork's parent-to-child
+// boundary. It keeps the token_count key and cumulative total seeded from the
+// suppressed parent replay, because Codex starts the child from the parent's
+// last token_count info and writes that info again before the child's first
+// response completes.
+func (s *codexCursorState) clearUsageRecordKeys() {
 	s.lastTokenUsageSeen = false
 	s.lastTokenUsageRecordDigest = [sha256.Size]byte{}
 	s.lastTokenUsageResponseID = ""
-	s.lastTokenCountSeen = false
-	s.lastTokenUsageDigest = [sha256.Size]byte{}
 }
 
 // expireUsageRecordAtTurn ends the pending mirror at a turn boundary. A record
@@ -588,6 +595,9 @@ func (s *codexCursorState) observeTokenUsageRecord(raw, responseID string, threa
 // total, and in resumed legacy sessions whose thread total starts behind
 // token_count. A larger total means it also covers this token_count's own
 // response, so both count. With neither total, matching counters are a mirror.
+//
+// It returns true when the token_count adds no response: a repeat, a mirror, or
+// a total inherited from the history this file continues.
 func (s *codexCursorState) observeTokenUsage(raw, dedupKey string, cumulative int64, hasCumulative bool) bool {
 	canonical := jsontext.Value(dedupKey).Clone()
 	if err := canonical.Canonicalize(jsontext.CanonicalizeRawInts(false)); err != nil {
@@ -597,6 +607,7 @@ func (s *codexCursorState) observeTokenUsage(raw, dedupKey string, cumulative in
 	if s.lastTokenCountSeen && digest == s.lastTokenUsageDigest {
 		return true
 	}
+	inherited := s.inheritsTokenCount(raw, cumulative, hasCumulative)
 	mirror := s.pendingUsageRecord && tokenUsageDigest(raw) == s.pendingUsageRecordDigest
 	switch {
 	case !mirror || !hasCumulative:
@@ -620,7 +631,19 @@ func (s *codexCursorState) observeTokenUsage(raw, dedupKey string, cumulative in
 	if !mirror {
 		s.forgetIDlessUsageRecord()
 	}
-	return mirror
+	return mirror || inherited
+}
+
+// inheritsTokenCount reports whether a file's first token_count only repeats
+// the total of the history_base rollout it continues, as Codex writes when a
+// turn stops before its first response. Codex 0.154.0 and newer carry that
+// total over and write a token_usage_record for every response, so without a
+// record a total above the call's own usage belongs to the base. Older versions
+// start the total again, so their first response equals its total and counts.
+func (s *codexCursorState) inheritsTokenCount(raw string, cumulative int64, hasCumulative bool) bool {
+	return s.continuesHistoryBase && !s.lastTokenCountSeen &&
+		!s.pendingUsageRecord && s.recordTotalSinceTokenCount == 0 &&
+		hasCumulative && cumulative > codexUsageTotalTokens(raw)
 }
 
 type codexCursorKey struct {
