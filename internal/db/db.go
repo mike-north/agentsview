@@ -849,9 +849,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (261: record when Codex commands and MCP calls ran.)
 // (262: read Codex forks whose session metadata repeats after the first turn.)
 // (263: skip the token total a Codex fork with copied history repeats.)
+// (264: skip the token total a Codex rollout inherits from its history base.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 263
+	dataVersion                         = 264
 )
 
 const archiveOnlyVersionBase = 1 << 20
