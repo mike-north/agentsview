@@ -848,9 +848,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (260: key each Claude and Codex session by the login that created it.)
 // (261: skip token totals a Codex fork or revert page inherits.)
 // (262: tell denied and cancelled Claude tool calls from failed ones.)
+// (263: read Codex forks whose session metadata repeats after the first turn.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 262
+	dataVersion                         = 263
 )
 
 const archiveOnlyVersionBase = 1 << 20

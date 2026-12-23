@@ -2279,6 +2279,78 @@ func TestParseCodexSession_ForkBoundaryTreatsTurnIDsAsOpaque(t *testing.T) {
 	assert.Equal(t, 500, sess.TotalOutputTokens)
 }
 
+// Codex appends a thread's session_meta again when its metadata changes. A
+// fork copies those of its parent and writes its own.
+func TestParseCodexSession_ForkWithRepeatedSessionMeta(t *testing.T) {
+	t.Parallel()
+	const (
+		parentID = "0198c0de-0000-7000-8000-000000026310"
+		childID  = "0198c0de-0000-7000-8000-000000026311"
+	)
+	parentMeta := testjsonl.CodexSessionMetaJSON(parentID, "/tmp", "user", tsEarly)
+	turn := func(id string) string { return testjsonl.CodexTurnContextWithIDJSON("gpt-5.4", id, tsEarly) }
+	user := func(text string) string { return testjsonl.CodexMsgJSON("user", text, tsEarly) }
+	assistant := func(text string) string { return testjsonl.CodexMsgJSON("assistant", text, tsEarly) }
+
+	for _, tc := range []struct {
+		name      string
+		childMeta string
+		child     []string
+		want      []string
+	}{
+		{
+			name:      "copied parent metadata closes a gate that a turn missing from the parent opened",
+			childMeta: testjsonl.CodexForkedSessionMetaJSON(childID, parentID, "/tmp", "user", tsEarly),
+			child: []string{
+				turn("parent-1"), user("copied 1"),
+				turn("missing-from-parent"), user("not in the parent"),
+				parentMeta, assistant("copied 2"),
+				turn("parent-2"), user("copied 3"),
+				turn("child-1"), user("own 1"), assistant("own 2"),
+			},
+			want: []string{"not in the parent", "own 1", "own 2"},
+		},
+		{
+			name:      "same for a subagent without forked_from_id",
+			childMeta: testjsonl.CodexSubagentSessionMetaJSON(childID, parentID, "/tmp", "user", tsEarly),
+			child: []string{
+				turn("missing-from-parent"), user("not in the parent"),
+				parentMeta, assistant("copied 1"),
+				turn("child-1"), user("own 1"),
+			},
+			want: []string{"not in the parent", "own 1"},
+		},
+		{
+			name:      "own metadata inside a turn keeps the rest of the turn",
+			childMeta: testjsonl.CodexForkedSessionMetaJSON(childID, parentID, "/tmp", "user", tsEarly),
+			child: []string{
+				turn("parent-1"), user("copied 1"),
+				turn("child-1"), user("own 1"),
+				testjsonl.CodexForkedSessionMetaJSON(childID, parentID, "/tmp", "user", tsEarly),
+				assistant("own 2"),
+				turn("child-2"), user("own 3"),
+			},
+			want: []string{"own 1", "own 2", "own 3"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeCodexProviderSessionContent(t, root, parentID,
+				testjsonl.JoinJSONL(parentMeta, turn("parent-1"), turn("parent-2")))
+			path := writeCodexProviderSessionContent(t, root, childID,
+				testjsonl.JoinJSONL(append([]string{tc.childMeta, parentMeta}, tc.child...)...))
+			_, messages, err := newCodexTestProvider(t, root).parseSession(path, "local", false)
+			require.NoError(t, err)
+			var got []string
+			for _, message := range messages {
+				got = append(got, message.Content)
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestParseCodexSession_SubagentSessionSkipsReplayedHistory(t *testing.T) {
 	childCreatedMs := time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC).UnixMilli()
 	childID := testUUIDv7(childCreatedMs, 1)
