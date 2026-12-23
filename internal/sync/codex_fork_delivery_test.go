@@ -15,7 +15,7 @@ import (
 	"go.kenn.io/agentsview/internal/testjsonl"
 )
 
-func TestCodexForkRetainsSpawnLinkWithoutOutput(t *testing.T) {
+func TestCodexForkRetainsSpawnLinkAndResultTime(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []int64{1, 1 << 30} {
 		t.Run(strconv.FormatInt(stage, 10), func(t *testing.T) {
@@ -35,7 +35,8 @@ func TestCodexForkRetainsSpawnLinkWithoutOutput(t *testing.T) {
 				require.Len(t, ms, 1)
 				require.Len(t, ms[0].ToolCalls, 1)
 				assert.Equal(t, "codex:agent-1", ms[0].ToolCalls[0].SubagentSessionID)
-				assert.Empty(t, ms[0].ToolCalls[0].ResultEvents)
+				require.Len(t, ms[0].ToolCalls[0].ResultEvents, 1)
+				assert.Empty(t, ms[0].ToolCalls[0].ResultEvents[0].Content)
 			}
 		})
 	}
