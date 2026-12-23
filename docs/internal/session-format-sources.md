@@ -1213,9 +1213,10 @@ fixtures retain this field; missing identities remain source-local.
   also in the middle of a turn. A fork with copied history copies those records
   of its parent and appends its own. A later record with the parent's ID
   therefore belongs to copied history, so it closes the replay gate again when a
-  copied turn that the parent file lacks had opened it. The rows between that
-  turn and the next copied parent record still count for the fork. A later
-  record with the fork's own ID leaves the gate alone. Why a copied turn can be
+  copied turn that the parent file lacks had opened it. So does a later turn
+  whose ID the parent file has, because a fork's own turns get new IDs. The rows
+  between the missing turn and the next of these still count for the fork. A
+  later record with the fork's own ID leaves the gate alone. Why a copied turn can be
   missing from the parent file is not known. Data version 263 reparses sessions
   whose transcript names a fork or parent thread.
   `TestParseCodexSession_ForkWithRepeatedSessionMeta` and

@@ -183,8 +183,9 @@ func (g *codexForkGate) armFromMeta(payload gjson.Result, parentResolved bool) {
 // positively distinguishes a replay-prefix subagent from a child-only
 // transcript. Explicit forks are already active when their copied meta
 // arrives. Codex appends another session_meta when a thread's metadata
-// changes, so a replay can contain several. A copied one closes the gate again
-// when a replayed turn missing from the parent had opened it.
+// changes, so a replay can contain several. Like a parent turn, a copied one
+// closes the gate again when a replayed turn missing from the parent had opened
+// it.
 func (g *codexForkGate) suppressesSessionMeta(payload gjson.Result) bool {
 	if g.active {
 		return true
@@ -209,26 +210,25 @@ func codexSubagentParentThreadID(payload gjson.Result) string {
 }
 
 // suppresses reports whether the line is replayed parent history.
-// Parent turn ids are opaque membership keys. Once a turn id absent from the
-// parent appears, later lines belong to the child until another copied parent
-// session_meta shows that the replay goes on.
+// Parent turn ids are opaque membership keys. A turn id absent from the parent
+// opens the gate, and later lines belong to the child until a parent turn or
+// another copied parent session_meta shows that the replay goes on.
 func (g *codexForkGate) suppresses(
 	lineType string,
 	payload gjson.Result,
 	parentTurnIDs map[string]struct{},
 ) bool {
-	if !g.active {
-		return false
-	}
 	if lineType != codexTypeTurnContext {
-		return true
+		return g.active
 	}
 	tid := payload.Get("turn_id").Str
-	if _, replayed := parentTurnIDs[tid]; replayed {
-		return true
+	_, replayed := parentTurnIDs[tid]
+	if !g.active && tid == "" {
+		// Older Codex wrote no turn ids, so a missing one matches nothing.
+		return false
 	}
-	g.active = false
-	return false
+	g.active = replayed
+	return replayed
 }
 
 type codexToolCallRef struct {

@@ -2295,6 +2295,7 @@ func TestParseCodexSession_ForkWithRepeatedSessionMeta(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		childMeta string
+		childOnly bool
 		child     []string
 		want      []string
 	}{
@@ -2321,6 +2322,24 @@ func TestParseCodexSession_ForkWithRepeatedSessionMeta(t *testing.T) {
 			want: []string{"not in the parent", "own 1"},
 		},
 		{
+			name:      "a later parent turn closes a gate that a turn missing from the parent opened",
+			childMeta: testjsonl.CodexForkedSessionMetaJSON(childID, parentID, "/tmp", "user", tsEarly),
+			child: []string{
+				turn("parent-1"), user("copied 1"),
+				turn("missing-from-parent"), user("not in the parent"),
+				turn("parent-2"), user("copied 2"), assistant("copied 3"),
+				turn("child-1"), user("own 1"), assistant("own 2"),
+			},
+			want: []string{"not in the parent", "own 1", "own 2"},
+		},
+		{
+			name:      "a child-only subagent keeps turns without ids",
+			childMeta: testjsonl.CodexSubagentSessionMetaJSON(childID, parentID, "/tmp", "user", tsEarly),
+			childOnly: true,
+			child:     []string{turn(""), user("own 1"), assistant("own 2")},
+			want:      []string{"own 1", "own 2"},
+		},
+		{
 			name:      "own metadata inside a turn keeps the rest of the turn",
 			childMeta: testjsonl.CodexForkedSessionMetaJSON(childID, parentID, "/tmp", "user", tsEarly),
 			child: []string{
@@ -2337,9 +2356,13 @@ func TestParseCodexSession_ForkWithRepeatedSessionMeta(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			writeCodexProviderSessionContent(t, root, parentID,
-				testjsonl.JoinJSONL(parentMeta, turn("parent-1"), turn("parent-2")))
+				testjsonl.JoinJSONL(parentMeta, turn(""), turn("parent-1"), turn("parent-2")))
+			lines := []string{tc.childMeta}
+			if !tc.childOnly {
+				lines = append(lines, parentMeta)
+			}
 			path := writeCodexProviderSessionContent(t, root, childID,
-				testjsonl.JoinJSONL(append([]string{tc.childMeta, parentMeta}, tc.child...)...))
+				testjsonl.JoinJSONL(append(lines, tc.child...)...))
 			_, messages, err := newCodexTestProvider(t, root).parseSession(path, "local", false)
 			require.NoError(t, err)
 			var got []string
