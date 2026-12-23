@@ -4557,3 +4557,71 @@ func TestClaudeNestedSubagentParentLateSidecarAndScopedUpgrade(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexRepeatedMetadataUpgradeReparsesForks(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	const (
+		parentID = "codex:0198c0de-0000-7000-8000-000000026310"
+		forkID   = "codex:0198c0de-0000-7000-8000-000000026311"
+	)
+	files, err := filepath.Glob(filepath.Join("..", "parser", "testdata", "data-version-corpus", "codex", "2026", "12", "23", "*-00000002631[01].jsonl"))
+	require.NoError(t, err)
+	require.Len(t, files, 2)
+	for _, file := range files {
+		content, err := os.ReadFile(file)
+		require.NoError(t, err)
+		dbtest.WriteTestFile(t, filepath.Join(root, "2026", "12", "23", filepath.Base(file)), content)
+	}
+	database := dbtest.OpenTestDB(t)
+	cfg := sync.EngineConfig{
+		Machine:                           "local",
+		AgentDirs:                         map[parser.AgentType][]string{parser.AgentCodex: {root}},
+		DisableFilesystemProjectDiscovery: true,
+	}
+	engine := sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	require.Equal(t, 2, engine.SyncAll(ctx, nil).Synced)
+	contents := func(database *db.DB) (got []string) {
+		t.Helper()
+		messages, err := database.GetAllMessages(ctx, forkID)
+		require.NoError(t, err)
+		for _, message := range messages {
+			got = append(got, message.Content)
+		}
+		return got
+	}
+	want := []string{"And the store?", "It keeps rows.", "Explain the watcher.", "It waits for changes.", "Thanks.", "Glad to help."}
+	require.Equal(t, want, contents(database))
+	engine.Close()
+
+	// Version 261 kept copied rows after the missing turn and dropped the
+	// reply after the fork's own metadata.
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		for _, statement := range []string{
+			`UPDATE messages SET content = 'It answers requests.' WHERE session_id = '` + forkID + `' AND ordinal = 3`,
+			`UPDATE sessions SET data_version = 261`,
+			`PRAGMA user_version = 261`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	dbPath := database.Path()
+	require.NoError(t, database.Close())
+	_, fullRebuild, _, err := db.ArchiveResyncState(ctx, dbPath)
+	require.NoError(t, err)
+	assert.False(t, fullRebuild)
+	reopened, err := db.OpenIsolated(ctx, dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	require.NotEqual(t, want, contents(reopened))
+	engine = sync.NewEngine(ctx, reopened, cfg)
+	t.Cleanup(engine.Close)
+	stats := engine.SyncAll(ctx, nil)
+	require.Zero(t, stats.Failed)
+	require.Equal(t, 1, stats.Synced, "the parent does not reparse")
+	assert.Equal(t, want, contents(reopened))
+}
