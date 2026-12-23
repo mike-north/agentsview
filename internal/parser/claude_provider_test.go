@@ -1929,7 +1929,7 @@ func TestResolveClaudePersistedToolResultsOutput(t *testing.T) {
 
 	var results []ParsedToolResult
 	gjson.Get(got, "message.content").ForEach(func(_, block gjson.Result) bool {
-		if result, ok := outputs.toolResult(block); ok {
+		if result, ok := outputs.toolResult(got, block); ok {
 			results = append(results, result)
 		}
 		return true
