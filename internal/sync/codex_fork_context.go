@@ -25,8 +25,10 @@ func prepareCodexForkContexts(state *db.CodexForkState, source []string) ([]int,
 	}
 	child := make([]bool, len(state.TurnContexts)+1)
 	for i, turn := range state.TurnContexts {
+		// A later parent turn shows that the copied history goes on after a turn
+		// the parent file lacks. A turn without an ID shows nothing.
 		_, inherited := state.ParentTurns[turn.TurnID]
-		child[i+1] = child[turn.Parent] || !inherited
+		child[i+1] = !inherited || turn.TurnID == "" && child[turn.Parent]
 	}
 	return sourceContexts, func(origin parser.CodexMessageOrigin, index int) (inherited, known bool) {
 		if !state.ParentKnown || origin.Line == 0 {

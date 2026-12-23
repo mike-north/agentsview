@@ -849,9 +849,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (261: tell denied and cancelled Claude tool calls from failed ones.)
 // (262: file nested Claude subagents under the subagent that started them.)
 // (263: record when Codex commands and MCP calls ran.)
+// (264: read Codex forks whose session metadata repeats after the first turn.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 263
+	dataVersion                         = 264
 )
 
 const archiveOnlyVersionBase = 1 << 20
