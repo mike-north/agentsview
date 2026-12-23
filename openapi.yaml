@@ -2246,6 +2246,8 @@ components:
           type: string
         reasoning_effort:
           type: string
+        request_sent_at:
+          type: string
         role:
           type: string
         session_id:

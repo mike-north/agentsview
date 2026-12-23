@@ -23,6 +23,7 @@ export interface DbMessage {
   prompt_source?: string;
   provider_id?: string;
   reasoning_effort?: string;
+  request_sent_at?: string;
   role: string;
   session_id: string;
   source_parent_uuid?: string;

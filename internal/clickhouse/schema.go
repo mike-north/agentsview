@@ -25,8 +25,9 @@ import (
 // movePricingMeta) and stores pricing times as timestamps (see
 // typePricingTimes). Version 13 records launcher-link provenance. Version 14
 // adds the fork source of a session. Version 15 records direct skill uses.
-// Version 16 defaults large transcript columns to ZSTD(3).
-const SchemaVersion = 16
+// Version 16 defaults large transcript columns to ZSTD(3). Version 17 records
+// when a model request was sent.
+const SchemaVersion = 17
 
 // Metadata keys shared by every archive that pushes into the mirror.
 const (
@@ -387,6 +388,7 @@ var mirrorTables = []tableSpec{
 			col("source_subtype", tLowString),
 			col("prompt_source", tLowString),
 			col("direct_skills", tString),
+			col("request_sent_at", tString),
 			col("source_uuid", tString),
 			col("source_parent_uuid", tString),
 			col("is_sidechain", tBool),

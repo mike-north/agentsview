@@ -33130,6 +33130,7 @@ type DBMessage struct {
 	PromptSource      *string      `json:"prompt_source,omitempty"`
 	ProviderID        *string      `json:"provider_id,omitempty"`
 	ReasoningEffort   *string      `json:"reasoning_effort,omitempty"`
+	RequestSentAt     *string      `json:"request_sent_at,omitempty"`
 	Role              string       `json:"role" validate:"required"`
 	SessionID         string       `json:"session_id" validate:"required"`
 	SourceParentUUID  *string      `json:"source_parent_uuid,omitempty"`

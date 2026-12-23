@@ -33,7 +33,7 @@ func messageInsertArgs(m Message) []any {
 		m.ContextTokens, m.OutputTokens, m.ProviderID,
 		m.HasContextTokens, m.HasOutputTokens,
 		m.ClaudeMessageID, m.ClaudeRequestID,
-		m.SourceType, m.SourceSubtype, m.PromptSource, m.DirectSkills.Encode(), m.SourceUUID,
+		m.SourceType, m.SourceSubtype, m.PromptSource, m.DirectSkills.Encode(), m.RequestSentAt, m.SourceUUID,
 		m.SourceParentUUID, m.IsSidechain, m.IsCompactBoundary,
 		usageOutputTokens, usageWebSearchRequests,
 	}
@@ -86,6 +86,7 @@ func messageCoreColumnsEqual(a, b Message) bool {
 		a.ClaudeRequestID == b.ClaudeRequestID &&
 		a.SourceType == b.SourceType && a.SourceSubtype == b.SourceSubtype &&
 		a.DirectSkills.Encode() == b.DirectSkills.Encode() &&
+		a.RequestSentAt == b.RequestSentAt &&
 		a.PromptSource == b.PromptSource && a.SourceUUID == b.SourceUUID &&
 		a.SourceParentUUID == b.SourceParentUUID &&
 		a.IsSidechain == b.IsSidechain &&

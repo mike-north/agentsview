@@ -853,9 +853,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (265: skip the token total a Codex fork with copied history repeats.)
 // (266: keep a compaction that comes before the first turn of a Codex fork.)
 // (267: skip the token total a Codex rollout inherits from its history base.)
+// (268: record when Claude Code sent the request for each response.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 267
+	dataVersion                         = 268
 )
 
 const archiveOnlyVersionBase = 1 << 20
@@ -3329,6 +3330,10 @@ func schemaColumnMigrations() []schemaColumnMigration {
 		{
 			"messages", "direct_skills",
 			"ALTER TABLE messages ADD COLUMN direct_skills TEXT NOT NULL DEFAULT ''",
+		},
+		{
+			"messages", "request_sent_at",
+			"ALTER TABLE messages ADD COLUMN request_sent_at TEXT NOT NULL DEFAULT ''",
 		},
 		{
 			"messages", "source_uuid",
