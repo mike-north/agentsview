@@ -993,24 +993,36 @@ func TestCodexForkSkipsRepeatedParentTokenCount(t *testing.T) {
 	}
 	inherited := codexUsageCountLineWithTotals(t, tsLate, 300, 100, 32, 9, 332, 200, 60, 20, 4, 220)
 	reply := testjsonl.CodexMsgJSON("assistant", "fork reply", tsLate)
+	record := codexUsageRecordLineWithThreadTotal(t, tsLate, "response-3", 562, 210, 80, 20, 4, 230)
 	continuedTotal := codexUsageCountLineWithTotals(t, tsLate, 510, 180, 52, 13, 562, 210, 80, 20, 4, 230)
+	restartedTotal := codexUsageCountLineWithTotals(t, tsLate, 210, 80, 20, 4, 230, 210, 80, 20, 4, 230)
 
 	for _, tc := range []struct {
-		name string
-		rows []string
-		want int
+		name       string
+		referenced bool // names the parent rollout in history_base instead of copying it
+		rows       []string
+		want       int
 	}{
 		{name: "copied fork stopped before a response", rows: []string{inherited}, want: 0},
 		{name: "copied fork repeats the total before its response", rows: []string{inherited, reply, continuedTotal}, want: 1},
 		{name: "copied fork response", rows: []string{reply, continuedTotal}, want: 1},
+		{name: "referenced fork stopped before a response", referenced: true, rows: []string{inherited}, want: 0},
+		{name: "referenced fork answers after a stopped turn", referenced: true, rows: []string{inherited, reply, record, continuedTotal}, want: 1},
+		{name: "referenced fork response", referenced: true, rows: []string{reply, record, continuedTotal}, want: 1},
+		{name: "referenced fork response without a record", referenced: true, rows: []string{reply, restartedTotal}, want: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			meta := map[string]any{
 				"id": forkID, "cwd": "/workspace/project", "originator": "codex_cli_rs", "forked_from_id": parentID,
 			}
+			history := parent
+			if tc.referenced {
+				meta["history_base"] = map[string]any{"thread_id": parentID, "end_ordinal_exclusive": 7}
+				history = nil
+			}
 			lines := append([]string{mustCodexLine(t, map[string]any{
 				"type": "session_meta", "timestamp": tsEarlyS5, "payload": meta,
-			})}, parent...)
+			})}, history...)
 			lines = append(lines, turn("fork-turn"), testjsonl.CodexMsgJSON("user", "fork prompt", tsLate))
 			prefix, tail := testjsonl.JoinJSONL(lines...), testjsonl.JoinJSONL(tc.rows...)
 

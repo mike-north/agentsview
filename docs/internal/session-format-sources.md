@@ -1192,6 +1192,18 @@ fixtures retain this field; missing identities remain source-local.
   `TestCodexForkSkipsRepeatedParentTokenCount` and
   `TestCodexRepeatedTokenCountUpgradeReparsesOnlyForks` cover these cases.
 
+- **Inherited token totals (checked 2026-12-23 with files written by Codex
+  versions from 0.152.0 through 0.179.0):** A rollout that names its parent in
+  `history_base` repeats the parent's total the same way, but has no copy to
+  compare with. Versions from 0.154.0 carry the parent's total over and write a
+  `token_usage_record` for every response, so a first `token_count` without a
+  record and with a total above its own usage adds no response. Versions 0.152.0
+  through 0.153.4 start the total at zero, so their first response counts. A
+  fork stopped before its first response still counts one response too many when
+  its parent had exactly one, because the repeated total then equals the call's
+  own usage. Checkpoint version 12 records whether the file has a
+  `history_base`. Data version 267 reparses sessions whose transcript names one.
+
 - **Repeated fork metadata (checked 2026-12-23 with files written by Codex
   0.133.0 and 0.150.0):** Codex appends a thread's `session_meta` again when its
   memory mode changes
