@@ -850,9 +850,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (262: file nested Claude subagents under the subagent that started them.)
 // (263: record when Codex commands and MCP calls ran.)
 // (264: read Codex forks whose session metadata repeats after the first turn.)
+// (265: skip the token total a Codex fork with copied history repeats.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 264
+	dataVersion                         = 265
 )
 
 const archiveOnlyVersionBase = 1 << 20

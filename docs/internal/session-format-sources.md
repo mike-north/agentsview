@@ -1170,6 +1170,18 @@ fixtures retain this field; missing identities remain source-local.
   `TestCodexPostCompactionIncrementalMatchesFullParse` cover these cases.
 
 
+- **Repeated fork token totals (checked 2026-12-23 with files written by Codex
+  versions from 0.110.0 through 0.150.0):** Codex starts a fork from its parent's last `token_count` info
+  ([session/mod.rs](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/session/mod.rs#L2058-L2104))
+  and writes that info again before the fork's first response completes. When
+  the service reports rate limits, versions through 0.125.0 do so at the start
+  of every turn. Versions from 0.133.0 do so when the turn is interrupted. In a
+  rollout with copied history the repeat is identical to the last copied
+  `token_count`, so the parser keeps that key across the fork boundary. Data
+  version 265 reparses sessions whose transcript names a fork or parent thread.
+  `TestCodexForkSkipsRepeatedParentTokenCount` and
+  `TestCodexRepeatedTokenCountUpgradeReparsesOnlyForks` cover these cases.
+
 - **Repeated fork metadata (checked 2026-12-23 with files written by Codex
   0.133.0 and 0.150.0):** Codex appends a thread's `session_meta` again when its
   memory mode changes

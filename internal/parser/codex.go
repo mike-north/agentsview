@@ -292,7 +292,7 @@ func (b *codexSessionBuilder) suppresses(
 	wasActive := b.forkGate.active
 	suppressed := b.forkGate.suppresses(lineType, payload, b.parentTurnIDs)
 	if wasActive && !b.forkGate.active {
-		b.clearUsageDedupKeys()
+		b.clearUsageRecordKeys()
 	}
 	return suppressed
 }
