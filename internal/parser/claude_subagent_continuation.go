@@ -285,22 +285,29 @@ func ClaudeSubagentMetaDescriptions(ctx context.Context, path string) []string {
 	return descs
 }
 
-// ClaudeSubagentMetaContentHash hashes the normalized descriptions of path's
-// sibling .meta.json sidecar and any continuation siblings' sidecars. Because
-// it reads content instead of local filesystem stats, whole-archive remote
-// imports detect companion arrivals, edits, and deletions without re-parsing
-// when temporary download stats change. Returns 0 when path is not a Claude
-// subagent transcript.
+// ClaudeSubagentMetaContentHash hashes the normalized descriptions and parent
+// subagents recorded in path's sibling .meta.json sidecar and any continuation
+// siblings' sidecars. Because it reads content instead of local filesystem
+// stats, whole-archive remote imports detect companion arrivals, edits, and
+// deletions without re-parsing when temporary download stats change. Returns 0
+// when path is not a Claude subagent transcript.
 func ClaudeSubagentMetaContentHash(ctx context.Context, path string) uint64 {
-	descs := ClaudeSubagentMetaDescriptions(ctx, path)
-	if len(descs) == 0 {
+	metaPaths, err := ClaudeSubagentMetaPaths(ctx, path)
+	if err != nil || len(metaPaths) == 0 {
 		return 0
 	}
 	h := fnv.New64a()
 	_, _ = h.Write([]byte{0xC3})
-	for _, desc := range descs {
-		_, _ = h.Write([]byte(desc))
+	for _, metaPath := range metaPaths {
+		data := readClaudeSubagentMetaFile(metaPath)
+		_, _ = h.Write([]byte(claudeSubagentMetaDescription(data)))
 		_, _ = h.Write([]byte{0})
+		// Hashed only when present, so digests stored for other subagents
+		// stay valid.
+		if parent := claudeSubagentMetaParent(data); parent != "" {
+			_, _ = h.Write([]byte(parent))
+			_, _ = h.Write([]byte{0})
+		}
 	}
 	sum := h.Sum64()
 	if sum == 0 {
@@ -319,20 +326,30 @@ func normalizeClaudeSubagentMetaDescription(raw string) string {
 	return stringutil.TruncateRunes(strings.Join(fields, " "), claudeSubagentMetaMaxTitleRunes, "...")
 }
 
-func readClaudeSubagentMetaDescriptionFile(metaPath string) string {
+// readClaudeSubagentMetaFile returns the raw sidecar, or nil when it is absent,
+// unreadable, or oversized.
+func readClaudeSubagentMetaFile(metaPath string) []byte {
 	f, err := os.Open(metaPath)
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > claudeSubagentMetaMaxBytes {
-		return ""
+		return nil
 	}
 	data, err := io.ReadAll(io.LimitReader(f, claudeSubagentMetaMaxBytes+1))
 	if err != nil || len(data) > claudeSubagentMetaMaxBytes {
-		return ""
+		return nil
 	}
+	return data
+}
+
+func readClaudeSubagentMetaDescriptionFile(metaPath string) string {
+	return claudeSubagentMetaDescription(readClaudeSubagentMetaFile(metaPath))
+}
+
+func claudeSubagentMetaDescription(data []byte) string {
 	res := gjson.GetBytes(data, "description")
 	if res.Type != gjson.String {
 		return ""
@@ -349,6 +366,27 @@ func ReadClaudeSubagentMetaDescription(path string) string {
 		return ""
 	}
 	return readClaudeSubagentMetaDescriptionFile(metaPath)
+}
+
+// claudeSubagentMetaParentSessionID returns the session ID of the subagent that
+// started the one at path, or "". Claude Code stores subagents of every depth
+// flat under the main session and writes that session's ID in their rows, so only
+// the sidecar tells a nested subagent from a direct one. It records parentAgentId
+// for nested subagents alone.
+func claudeSubagentMetaParentSessionID(path string) string {
+	metaPath, ok := ClaudeSubagentMetaPath(path)
+	if !ok {
+		return ""
+	}
+	return claudeSubagentMetaParent(readClaudeSubagentMetaFile(metaPath))
+}
+
+func claudeSubagentMetaParent(data []byte) string {
+	res := gjson.GetBytes(data, "parentAgentId")
+	if res.Type != gjson.String || !IsValidSessionID(res.Str) {
+		return ""
+	}
+	return "agent-" + res.Str
 }
 
 // A Claude sub-agent transcript lives under a parent session's subagents tree:

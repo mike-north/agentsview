@@ -179,7 +179,7 @@ func (e *Engine) tryProviderIncrementalAppend(
 		}
 	}
 
-	metaTitleChanged := providerAgent == parser.AgentClaude && e.claudeSubagentMetaTitleChanged(ctx, path)
+	metaTitleChanged := providerAgent == parser.AgentClaude && e.claudeSubagentMetaChanged(ctx, path)
 	info, err := os.Stat(path)
 	if err != nil {
 		reason := ""
