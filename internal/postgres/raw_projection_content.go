@@ -309,8 +309,10 @@ func rawCanonicalValue(v reflect.Value, field string) (any, error) {
 					(f.Name == "PlanUsage" || f.Name == "SessionTotal") && v.Field(i).IsZero()) {
 				continue
 			}
-			// Preserve the original revision and pin key for messages without skills.
-			if v.Type() == reflect.TypeFor[db.Message]() && f.Name == "DirectSkills" && v.Field(i).Len() == 0 {
+			// Preserve the original revision and pin key for messages without
+			// skills or a recorded request time.
+			if v.Type() == reflect.TypeFor[db.Message]() &&
+				(f.Name == "DirectSkills" || f.Name == "RequestSentAt") && v.Field(i).Len() == 0 {
 				continue
 			}
 			// Session fields added after normalized-content-v1 was recorded

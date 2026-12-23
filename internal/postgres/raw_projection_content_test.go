@@ -360,6 +360,11 @@ func TestRawContentRevisionJSONRepresentation(t *testing.T) {
 	withSkill, err := rawMessageKey(p.Messages[0])
 	require.NoError(t, err)
 	assert.NotEqual(t, key, withSkill)
+	p.Messages[0].DirectSkills = nil
+	p.Messages[0].RequestSentAt = "2026-12-23T10:00:00Z"
+	withRequest, err := rawMessageKey(p.Messages[0])
+	require.NoError(t, err)
+	assert.NotEqual(t, key, withRequest)
 }
 
 func TestRawPayloadOmitsStartCwd(t *testing.T) {

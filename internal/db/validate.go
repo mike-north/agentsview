@@ -213,6 +213,7 @@ func SanitizeMessage(m *Message) ValidationStats {
 	sanitizeStringField(&m.SourceType, &stats)
 	sanitizeStringField(&m.SourceSubtype, &stats)
 	sanitizeStringField(&m.PromptSource, &stats)
+	sanitizeStringField(&m.RequestSentAt, &stats)
 	for i := range m.DirectSkills {
 		sanitizeStringField(&m.DirectSkills[i].SkillName, &stats)
 	}

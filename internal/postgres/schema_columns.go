@@ -387,6 +387,11 @@ func schemaColumnMigrations() []columnMigration {
 			"adding messages.direct_skills",
 		},
 		{
+			"messages", "request_sent_at",
+			`request_sent_at TEXT NOT NULL DEFAULT ''`,
+			"adding messages.request_sent_at",
+		},
+		{
 			"messages", "source_uuid",
 			`source_uuid TEXT NOT NULL DEFAULT ''`,
 			"adding messages.source_uuid",

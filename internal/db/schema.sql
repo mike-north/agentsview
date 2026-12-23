@@ -176,6 +176,7 @@ CREATE TABLE IF NOT EXISTS messages (
     source_subtype TEXT NOT NULL DEFAULT '',
     prompt_source TEXT NOT NULL DEFAULT '',
     direct_skills TEXT NOT NULL DEFAULT '',
+    request_sent_at TEXT NOT NULL DEFAULT '',
     source_uuid TEXT NOT NULL DEFAULT '',
     source_parent_uuid TEXT NOT NULL DEFAULT '',
     is_sidechain INTEGER NOT NULL DEFAULT 0,

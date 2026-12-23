@@ -57,12 +57,14 @@ const (
 	// field. Segment v4 adds reasoning_effort, and v5 adds dialogue_text
 	// and ranges that reconstruct it from content. Segment v6 adds per-call
 	// repository identity evidence. Segment v7 adds direct skill invocations.
+	// Segment v8 adds the time a model request was sent.
 	// Earlier segments still decode with missing fields empty. Export writes
 	// the lowest version that holds every record in the segment.
 	messageSegmentPreDialogueVersion = 4
 	messageSegmentDialogueVersion    = 5
 	messageSegmentRepositoryVersion  = 6
-	messageSegmentFormatVersion      = 7
+	messageSegmentSkillsVersion      = 7
+	messageSegmentFormatVersion      = 8
 	messageSegmentMinDecodeVersion   = 1
 	metadataEventFormatVersion       = 1
 )
@@ -262,7 +264,8 @@ type segmentMessage struct {
 	IsSidechain       bool              `json:"is_sidechain,omitzero"`
 	IsCompactBoundary bool              `json:"is_compact_boundary,omitzero"`
 
-	DirectSkills db.SkillInvocations `json:"direct_skills,omitempty"`
+	DirectSkills  db.SkillInvocations `json:"direct_skills,omitempty"`
+	RequestSentAt string              `json:"request_sent_at,omitempty"`
 }
 
 type segmentToolCall struct {
@@ -343,6 +346,9 @@ func encodeSegment(msgs []db.Message) ([]byte, error) {
 		version = messageSegmentRepositoryVersion
 	}
 	if slices.ContainsFunc(msgs, func(msg db.Message) bool { return len(msg.DirectSkills) > 0 }) {
+		version = messageSegmentSkillsVersion
+	}
+	if slices.ContainsFunc(msgs, func(msg db.Message) bool { return msg.RequestSentAt != "" }) {
 		version = messageSegmentFormatVersion
 	}
 	var buf bytes.Buffer
@@ -417,6 +423,7 @@ func segmentMessageFromDB(msg db.Message) segmentMessage {
 		SourceSubtype:     msg.SourceSubtype,
 		PromptSource:      msg.PromptSource,
 		DirectSkills:      msg.DirectSkills,
+		RequestSentAt:     msg.RequestSentAt,
 		SourceUUID:        msg.SourceUUID,
 		SourceParentUUID:  msg.SourceParentUUID,
 		IsSidechain:       msg.IsSidechain,
