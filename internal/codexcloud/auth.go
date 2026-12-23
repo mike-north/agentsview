@@ -3,9 +3,7 @@
 package codexcloud
 
 import (
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -16,6 +14,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 // AccountKey identifies one ChatGPT login: a workspace and a user. It
@@ -26,8 +26,7 @@ type AccountKey string
 // AccountKeyFor derives the key from the workspace account ID (which may
 // be empty) and the user ID.
 func AccountKeyFor(accountID, userID string) AccountKey {
-	sum := sha256.Sum256([]byte(accountID + "\x00" + userID))
-	return AccountKey(hex.EncodeToString(sum[:16]))
+	return AccountKey(parser.AccountKeyFor(accountID, userID))
 }
 
 // HomeState is what a Codex home offers AgentsView.

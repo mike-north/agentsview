@@ -1,0 +1,12 @@
+{
+  "version": 268,
+  "digest": "125d3dcd1c806d244a0c0e66102008bd9cac5829a599e49ef3701e32551fd527",
+  "providers": {
+    "claude": {
+      "project/session_owner.jsonl": "170c9acb8775fcd1ed350181ae5decba416caf7d17e309ebf409b3b773d69bd4"
+    },
+    "codex": {
+      "2026/12/23/rollout-2026-12-23T11-00-00-0198c0de-0000-7000-8000-000000026003.jsonl": "b59fbf5d7562e623d3a337529eb619839c2e597849dd2d1e9eb960144e831ce5"
+    }
+  }
+}

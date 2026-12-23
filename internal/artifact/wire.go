@@ -44,13 +44,15 @@ const (
 	// session_kind provenance field. Manifest v4 adds the optional
 	// provider_id billing field on usage events. Manifest v5 adds session group_key,
 	// v6 adds session pr_links, v7 adds plan_usage and capture_coverage,
-	// v8 adds codex_cloud_account, and v9 adds forked_from_session_id.
+	// v8 adds codex_cloud_account, v9 adds forked_from_session_id, and v10
+	// adds the session's account_key.
 	// Older manifests decode with missing fields empty. Export writes the
 	// lowest version that holds the session's fields.
 	manifestPRLinksVersion    = 6
 	manifestPlanUsageVersion  = 7
 	manifestCodexCloudVersion = 8
-	manifestFormatVersion     = 9
+	manifestForkedFromVersion = 9
+	manifestFormatVersion     = 10
 	manifestMinDecodeVersion  = 2
 	// Segment v2 adds the optional prompt_source provenance field on
 	// message records. Segment v3 adds the optional provider_id billing

@@ -362,6 +362,7 @@ func claudeIncrementalScanFor(req IncrementalRequest) claudeIncrementalScan {
 			agentLabel:  req.StoredAgentLabel,
 			entrypoint:  req.StoredEntrypoint,
 			sessionKind: req.StoredSessionKind,
+			accountKey:  req.StoredAccountKey,
 		},
 		storedLinearParse:         req.StoredClaudeLinearParse,
 		storedTailClaudeMessageID: req.StoredLastClaudeMessageID,
