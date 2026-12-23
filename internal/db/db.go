@@ -848,9 +848,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (260: count Cline session costs instead of adding message estimates.)
 // (261: tell denied and cancelled Claude tool calls from failed ones.)
 // (262: file nested Claude subagents under the subagent that started them.)
+// (263: record when Codex commands and MCP calls ran.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 262
+	dataVersion                         = 263
 )
 
 const archiveOnlyVersionBase = 1 << 20
