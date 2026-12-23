@@ -165,6 +165,7 @@ var dataVersionScopes = map[int][]parser.AgentType{
 		parser.AgentOpenCode, parser.AgentKilo, parser.AgentMiMoCode, parser.AgentIcodemate, parser.AgentGoose,
 	},
 	258: {parser.AgentClaude},
+	259: {parser.AgentClaude, parser.AgentCowork, parser.AgentQoder, parser.AgentIcodemate},
 }
 
 // dataVersionSessionScopes optionally narrows a scoped version to sessions
@@ -182,6 +183,7 @@ var dataVersionSessionScopes = map[int]string{
 	230: transcriptContains(`"type":"usage"`),
 	244: "agent NOT IN ('pi', 'omp', 'omo', 'stepcode', 'direct-api', 'prime-agent') OR " + transcriptContains("bashExecution"),
 	253: "(" + transcriptContains("<command-name>") + " OR " + transcriptContains("<bash-input>") + ")",
+	259: transcriptContains("toolDenialKind"),
 }
 
 // dataVersionUsageOnlyScopes limits projection upgrades to usage-only archives.

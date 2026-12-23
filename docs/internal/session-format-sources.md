@@ -593,6 +593,20 @@ fixtures retain this field; missing identities remain source-local.
   it, and an absent or malformed breakdown falls back to the 5m rate for the
   whole write total (issue #1452).
 
+- **Refused and stopped tool calls (`toolDenialKind`, checked 2026-12-23):** A
+  failed `tool_result` record carries `toolDenialKind`. Its value is
+  `permission-rule` when a deny rule, a `PreToolUse` hook, or don't-ask mode
+  kept the call from running, and `user-rejected` both when a person refuses the
+  call and when they stop it while it runs. AgentsView stores the status
+  `denied` for `permission-rule` and for records with `toolDenialBeforeRun`, and
+  `cancelled` for records whose `toolCallEnded` is `stopped_during_run`. Runs of
+  2.1.357 write both of those fields, 2.1.330 writes only the first, and 2.1.200
+  through 2.1.301 write neither. There, and for a call that `claude -p` could
+  not ask about, the record does not say whether the call ran, so the status
+  stays `errored`. 2.1.100 writes no `toolDenialKind`. A `PostToolUse` hook that
+  blocks leaves the result a success. Data version 259 reparses Claude-format
+  sources that mention `toolDenialKind`. `TestClaudeDeniedAndCancelledToolStatus`
+  and `TestClaudeDeniedToolScopedUpgrade` cover these cases.
 - **Session cost total (`cost-state`, checked 2026-11-11):** Claude Code appends
   `cost-state` records with `totalCostUSD`, `hasUnknownModelCost`, and
   per-model `modelUsage` (`inputTokens`, `outputTokens`, `thinkingTokens`,
