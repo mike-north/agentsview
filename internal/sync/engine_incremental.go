@@ -223,6 +223,7 @@ func (e *Engine) tryProviderIncrementalAppend(
 				StoredAgentLabel:          inc.AgentLabel,
 				StoredEntrypoint:          inc.Entrypoint,
 				StoredSessionKind:         inc.SessionKind,
+				StoredAccountKey:          inc.AccountKey,
 				StoredUserMessageCount:    inc.UserMsgCount,
 				StoredClaudeLinearParse:   inc.ClaudeLinearParse,
 				StoredLastClaudeMessageID: stored.lastMessageID,

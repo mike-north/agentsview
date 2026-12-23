@@ -337,6 +337,11 @@ func schemaColumnMigrations() []columnMigration {
 			"adding sessions.forked_from_session_id",
 		},
 		{
+			"sessions", "account_key",
+			`account_key TEXT NOT NULL DEFAULT ''`,
+			"adding sessions.account_key",
+		},
+		{
 			"sessions", "source_version",
 			`source_version TEXT NOT NULL DEFAULT ''`,
 			"adding sessions.source_version",

@@ -812,13 +812,20 @@ func TestExportManifestVersionTracksOptionalFields(t *testing.T) {
 	for _, tt := range []struct {
 		links      []db.PRLink
 		forkedFrom string
+		accountKey string
 		version    int
-	}{{version: 5}, {links: links, version: 6}, {forkedFrom: "original", version: 9}} {
+	}{
+		{version: 5},
+		{links: links, version: 6},
+		{forkedFrom: "original", version: 9},
+		{accountKey: "account", version: 10},
+	} {
 		database := testExportDB(t)
 		store := newTestArtifactStore(t)
 		seedSession(t, database, "sess-1", "alpha", func(sess *db.Session) {
 			sess.PRLinks = tt.links
 			sess.ForkedFromSessionID = tt.forkedFrom
+			sess.AccountKey = tt.accountKey
 		})
 		result, err := ExportToStore(t.Context(), database, store, ExportOptions{Origin: contractOrigin})
 		require.NoError(t, err)
@@ -831,6 +838,7 @@ func TestExportManifestVersionTracksOptionalFields(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, tt.version, published.Version)
 		assert.Equal(t, tt.forkedFrom, published.Session.ForkedFromSessionID)
+		assert.Equal(t, tt.accountKey, published.Session.dbSession().AccountKey)
 		if len(tt.links) == 0 {
 			assert.NotContains(t, string(data), `"pr_links"`)
 		} else {

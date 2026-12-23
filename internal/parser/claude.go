@@ -196,6 +196,7 @@ func claudeParseFile(
 		agentLabel       string
 		entrypoint       string
 		sessionKind      string
+		accountKey       string
 		prLinks          prLinkCollector
 		foundParentSID   bool
 		uploadSessionID  string
@@ -314,6 +315,12 @@ func claudeParseFile(
 			if value := gjson.GetBytes(lineBytes, "sessionKind").Str; strings.TrimSpace(value) != "" {
 				sessionKind = strings.Clone(value)
 			}
+		}
+
+		// Every process that opens the session appends its owner, but the
+		// account stays that of the login that created it.
+		if accountKey == "" && entryType == claudeSessionOwnerType {
+			accountKey = claudeOwnerAccountKey(gjson.ParseBytes(lineBytes))
 		}
 
 		// Extract source version from first line that has it.
@@ -590,6 +597,7 @@ func claudeParseFile(
 		agentLabel:      agentLabel,
 		entrypoint:      entrypoint,
 		sessionKind:     sessionKind,
+		accountKey:      accountKey,
 		prLinks:         prLinks.result(),
 		malformedLines:  malformedLines + lr.SkippedLines(),
 		isTruncated:     isTruncated,
@@ -1077,6 +1085,7 @@ type claudeStoredIdentity struct {
 	agentLabel  string
 	entrypoint  string
 	sessionKind string
+	accountKey  string
 }
 
 // claudeIncrementalScan carries the per-session stored state an
@@ -1465,6 +1474,15 @@ func claudeParseSessionFrom(
 	return msgs, links, endedAt, consumed, nil
 }
 
+// claudeSessionOwnerType is the record naming the login a session belongs to.
+const claudeSessionOwnerType = "session-owner"
+
+// claudeOwnerAccountKey keys the login in a session-owner record. One person
+// keeps the same account ID in every organization, so both IDs count.
+func claudeOwnerAccountKey(record gjson.Result) string {
+	return recordedAccountKey(record.Get("organizationUuid").Str, record.Get("accountUuid").Str)
+}
+
 // claudeSessionIdentityUpdate reports whether an appended line carries an
 // identity value that could change the stored session. Identity is
 // first-non-empty-wins, so a field whose stored value is already set can
@@ -1477,6 +1495,10 @@ func claudeSessionIdentityUpdate(line string, stored claudeStoredIdentity) bool 
 	// stored the file; only the full parser trims copied rows.
 	if gjson.Get(line, "type").Str == "derived-from" ||
 		gjson.Get(line, "forkedFrom.sessionId").Str != "" {
+		return true
+	}
+	if stored.accountKey == "" && gjson.Get(line, "type").Str == claudeSessionOwnerType &&
+		claudeOwnerAccountKey(gjson.Parse(line)) != "" {
 		return true
 	}
 	if stored.agentLabel == "" &&
@@ -1899,6 +1921,7 @@ type claudeSessionMeta struct {
 	agentLabel      string
 	entrypoint      string
 	sessionKind     string
+	accountKey      string
 	prLinks         []PRLink
 	malformedLines  int
 	isTruncated     bool
@@ -1914,6 +1937,7 @@ func (m claudeSessionMeta) applyTo(sess *ParsedSession) {
 	sess.AgentLabel = m.agentLabel
 	sess.Entrypoint = m.entrypoint
 	sess.SessionKind = m.sessionKind
+	sess.AccountKey = m.accountKey
 	sess.PRLinks = slices.Clone(m.prLinks)
 	sess.MalformedLines = m.malformedLines
 	sess.IsTruncated = m.isTruncated

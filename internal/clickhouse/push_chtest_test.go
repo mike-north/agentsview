@@ -131,6 +131,7 @@ func TestPushMirrorsEveryTableAndSkipsUnchanged(t *testing.T) {
 	session, err := local.GetSessionFull(ctx, fixtureAlphaID)
 	require.NoError(t, err)
 	session.ForkedFromSessionID = "original"
+	session.AccountKey = "account"
 	require.NoError(t, local.UpsertSession(ctx, *session))
 
 	first, err := s.Push(ctx, false, nil)
@@ -176,6 +177,7 @@ func TestPushMirrorsEveryTableAndSkipsUnchanged(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	assert.Equal(t, "original", got.ForkedFromSessionID)
+	assert.Equal(t, "account", got.AccountKey)
 
 	second, err := s.Push(ctx, false, nil)
 	require.NoError(t, err)

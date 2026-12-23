@@ -3118,6 +3118,8 @@ components:
     DbSession:
       additionalProperties: false
       properties:
+        account_key:
+          type: string
         agent:
           type: string
         agent_label:
@@ -8409,6 +8411,8 @@ components:
     ServiceSessionDetail:
       additionalProperties: false
       properties:
+        account_key:
+          type: string
         agent:
           type: string
         agent_label:

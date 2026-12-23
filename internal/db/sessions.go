@@ -73,7 +73,7 @@ const sessionBaseCols = `id, project, machine, agent,
 	missing_verification_count, duplicate_prompt_count,
 	no_code_context_count, runaway_tool_loop_count,
 	data_version,
-	cwd, git_branch, source_session_id, forked_from_session_id, source_version,
+	cwd, git_branch, source_session_id, forked_from_session_id, account_key, source_version,
 	group_key, transcript_fidelity,
 	parser_malformed_lines, is_truncated,
 	deleted_at, termination_status, transcript_revision, created_at,
@@ -120,7 +120,7 @@ const sessionPruneCols = `id, project, machine, agent,
 	missing_verification_count, duplicate_prompt_count,
 	no_code_context_count, runaway_tool_loop_count,
 	data_version,
-	cwd, git_branch, source_session_id, forked_from_session_id, source_version,
+	cwd, git_branch, source_session_id, forked_from_session_id, account_key, source_version,
 	group_key, transcript_fidelity,
 	parser_malformed_lines, is_truncated,
 	deleted_at, termination_status, transcript_revision,
@@ -159,7 +159,7 @@ const sessionFullColsAfterRelationship = `,
 	missing_verification_count, duplicate_prompt_count,
 	no_code_context_count, runaway_tool_loop_count,
 	data_version,
-	cwd, git_branch, source_session_id, forked_from_session_id, source_version,
+	cwd, git_branch, source_session_id, forked_from_session_id, account_key, source_version,
 	group_key, transcript_fidelity,
 	parser_malformed_lines, is_truncated,
 	last_write_incremental, grok_legacy_turns,
@@ -228,7 +228,7 @@ func scanSessionRowWithSource(rs rowScanner, includeSource bool) (Session, error
 		&s.NoCodeContextCount, &s.RunawayToolLoopCount,
 		&s.DataVersion,
 		&s.Cwd, &s.GitBranch,
-		&s.SourceSessionID, &s.ForkedFromSessionID, &s.SourceVersion,
+		&s.SourceSessionID, &s.ForkedFromSessionID, &s.AccountKey, &s.SourceVersion,
 		&s.GroupKey, &s.TranscriptFidelity,
 		&s.ParserMalformedLines, &s.IsTruncated,
 		&s.DeletedAt, &s.TerminationStatus,
@@ -436,14 +436,16 @@ type Session struct {
 	Labels []string `json:"labels" required:"false"`
 	// Models lists the distinct models recorded on the session's messages or usage events,
 	// sorted. Set on list pages only; omitted elsewhere.
-	Models               []string `json:"models,omitempty"`
-	SourceSessionID      string   `json:"source_session_id,omitempty"`
-	ForkedFromSessionID  string   `json:"forked_from_session_id,omitempty"`
-	SourceVersion        string   `json:"source_version,omitempty"`
-	GroupKey             string   `json:"group_key,omitempty"`
-	TranscriptFidelity   string   `json:"transcript_fidelity,omitempty"`
-	ParserMalformedLines int      `json:"parser_malformed_lines,omitzero"`
-	IsTruncated          bool     `json:"is_truncated,omitzero"`
+	Models              []string `json:"models,omitempty"`
+	SourceSessionID     string   `json:"source_session_id,omitempty"`
+	ForkedFromSessionID string   `json:"forked_from_session_id,omitempty"`
+	// AccountKey identifies the login that created the session; empty when unrecorded.
+	AccountKey           string `json:"account_key,omitempty"`
+	SourceVersion        string `json:"source_version,omitempty"`
+	GroupKey             string `json:"group_key,omitempty"`
+	TranscriptFidelity   string `json:"transcript_fidelity,omitempty"`
+	ParserMalformedLines int    `json:"parser_malformed_lines,omitzero"`
+	IsTruncated          bool   `json:"is_truncated,omitzero"`
 
 	DeletedAt               *string `json:"deleted_at,omitempty"`
 	TrashIncludesCodexPages bool    `json:"-"`
@@ -1540,7 +1542,7 @@ func scanSessionFullRow(row interface{ Scan(...any) error }, id string) (*Sessio
 		&s.NoCodeContextCount, &s.RunawayToolLoopCount,
 		&s.DataVersion,
 		&s.Cwd, &s.GitBranch,
-		&s.SourceSessionID, &s.ForkedFromSessionID, &s.SourceVersion,
+		&s.SourceSessionID, &s.ForkedFromSessionID, &s.AccountKey, &s.SourceVersion,
 		&s.GroupKey, &s.TranscriptFidelity,
 		&s.ParserMalformedLines, &s.IsTruncated,
 		&s.LastWriteIncremental, &s.grokLegacyTurns,
@@ -1882,7 +1884,7 @@ const insertSessionSQL = `
 			has_total_output_tokens, has_peak_context_tokens,
 			is_automated,
 			termination_status,
-			cwd, start_cwd, git_branch, source_session_id, forked_from_session_id,
+			cwd, start_cwd, git_branch, source_session_id, forked_from_session_id, account_key,
 			source_version, group_key, transcript_fidelity,
 			parser_malformed_lines,
 			is_truncated,
@@ -1892,7 +1894,7 @@ const insertSessionSQL = `
 			file_inode, file_device, file_hash,
 			pr_links, structured_pr_links, parser_relationship_type,
 			relationship_inferred
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // insertSessionIfAbsentSQL inserts a session only when its id does not already
 // exist, leaving an existing row untouched.
@@ -1938,6 +1940,7 @@ const upsertSessionBaseSQL = insertSessionSQL + `
 			git_branch = excluded.git_branch,
 			source_session_id = excluded.source_session_id,
 			forked_from_session_id = excluded.forked_from_session_id,
+			account_key = excluded.account_key,
 			source_version = excluded.source_version,
 			group_key = excluded.group_key,
 			transcript_fidelity = excluded.transcript_fidelity,
@@ -2049,7 +2052,7 @@ func upsertSessionArgs(s Session) []any {
 		s.HasTotalOutputTokens, s.HasPeakContextTokens,
 		s.IsAutomated,
 		s.TerminationStatus,
-		s.Cwd, s.StartCwd, s.GitBranch, s.SourceSessionID, s.ForkedFromSessionID,
+		s.Cwd, s.StartCwd, s.GitBranch, s.SourceSessionID, s.ForkedFromSessionID, s.AccountKey,
 		s.SourceVersion, s.GroupKey, s.TranscriptFidelity,
 		s.ParserMalformedLines,
 		s.IsTruncated,
@@ -3738,6 +3741,7 @@ type IncrementalInfo struct {
 	AgentLabel           string
 	Entrypoint           string
 	SessionKind          string
+	AccountKey           string
 	RecordedGitRemote    string // source-recorded URL, separate from preserved identity
 	FileSize             int64
 	FileMtime            int64
@@ -3871,7 +3875,7 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 		)
 		SELECT s.id, s.project, COALESCE(snap.project, ''),
 			COALESCE(snap.recorded_git_remote, ''),
-			s.machine, s.cwd, s.agent_label, s.entrypoint, s.session_kind,
+			s.machine, s.cwd, s.agent_label, s.entrypoint, s.session_kind, s.account_key,
 			file_size, file_mtime,
 			next_ordinal, last_entry_uuid, claude_linear_parse,
 			file_inode, file_device,
@@ -3910,7 +3914,7 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 		&info.ID, &info.Project, &info.SourceProject,
 		&info.RecordedGitRemote,
 		&info.Machine, &info.Cwd,
-		&info.AgentLabel, &info.Entrypoint, &info.SessionKind,
+		&info.AgentLabel, &info.Entrypoint, &info.SessionKind, &info.AccountKey,
 		&fs, &fm, &info.NextOrdinal, &lastEntryUUID, &linearParse,
 		&fi, &fd,
 		&info.MsgCount, &info.UserMsgCount,
@@ -7165,7 +7169,7 @@ func (db *DB) FindPruneCandidates(ctx context.Context, f PruneFilter) ([]Session
 			&s.NoCodeContextCount, &s.RunawayToolLoopCount,
 			&s.DataVersion,
 			&s.Cwd, &s.GitBranch,
-			&s.SourceSessionID, &s.ForkedFromSessionID, &s.SourceVersion,
+			&s.SourceSessionID, &s.ForkedFromSessionID, &s.AccountKey, &s.SourceVersion,
 			&s.GroupKey, &s.TranscriptFidelity,
 			&s.ParserMalformedLines, &s.IsTruncated,
 			&s.DeletedAt, &s.TerminationStatus, &s.TranscriptRevision,
@@ -7631,7 +7635,7 @@ func (db *DB) ListSessionsModifiedBetween(
 			&s.NoCodeContextCount, &s.RunawayToolLoopCount,
 			&s.DataVersion,
 			&s.Cwd, &s.GitBranch,
-			&s.SourceSessionID, &s.ForkedFromSessionID, &s.SourceVersion,
+			&s.SourceSessionID, &s.ForkedFromSessionID, &s.AccountKey, &s.SourceVersion,
 			&s.GroupKey, &s.TranscriptFidelity,
 			&s.ParserMalformedLines, &s.IsTruncated,
 			&s.LastWriteIncremental, &s.grokLegacyTurns,
@@ -7840,7 +7844,7 @@ func (db *DB) ListSessionsForMirrorWindow(
 			&s.NoCodeContextCount, &s.RunawayToolLoopCount,
 			&s.DataVersion,
 			&s.Cwd, &s.GitBranch,
-			&s.SourceSessionID, &s.ForkedFromSessionID, &s.SourceVersion,
+			&s.SourceSessionID, &s.ForkedFromSessionID, &s.AccountKey, &s.SourceVersion,
 			&s.GroupKey, &s.TranscriptFidelity,
 			&s.ParserMalformedLines, &s.IsTruncated,
 			&s.LastWriteIncremental, &s.grokLegacyTurns,
