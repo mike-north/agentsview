@@ -1,0 +1,9 @@
+{
+  "version": 261,
+  "digest": "cabc6515067e9d391e5c30b62fb47a235540e28753e9f8ad6d2ad1deff82ed2a",
+  "providers": {
+    "claude": {
+      "project/denied_tools.jsonl": "1634fdb0cbff4497359cd7660da13b1da8509bd9639e8ee05816cc21b2a88306"
+    }
+  }
+}

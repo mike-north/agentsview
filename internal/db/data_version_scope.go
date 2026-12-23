@@ -168,6 +168,7 @@ var dataVersionScopes = map[int][]parser.AgentType{
 		parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter,
 	},
 	261: {parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter},
+	262: {parser.AgentClaude, parser.AgentCowork, parser.AgentQoder, parser.AgentIcodemate},
 }
 
 // dataVersionSessionScopes optionally narrows a scoped version to sessions
@@ -192,6 +193,7 @@ var dataVersionSessionScopes = map[int]string{
 	260: "(" + transcriptContains("session-owner") + " OR " + transcriptContains("creator_account_id") + ")",
 	// Only forks, revert pages, and subagents can start from another thread's total.
 	261: "(" + transcriptContains("forked_from_id") + " OR " + transcriptContains("history_base") + " OR " + transcriptContains("parent_thread_id") + ")",
+	262: transcriptContains("toolDenialKind"),
 }
 
 // dataVersionUsageOnlyScopes limits projection upgrades to usage-only archives.
