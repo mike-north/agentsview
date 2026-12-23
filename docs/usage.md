@@ -1037,7 +1037,10 @@ session. A call without either source shows `unknown`, and the summary and
 category totals show **Not measured** when no calls have measured durations. A
 measured zero stays `0ms`. Categories stay available as filters even without
 timing. An open child needs a completed execution interval before its call can
-show a duration; otherwise it stays unknown until the child closes.
+show a duration; otherwise it stays unknown until the child closes. For Codex,
+command and MCP calls show how long they ran, without the wait for your
+approval. Codex records this only for the model's own calls, so commands inside
+a code-mode call stay unknown.
 
 Session tool and category totals count only time inside the session boundaries,
 while individual calls keep their full measured durations, including any time

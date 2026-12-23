@@ -640,6 +640,16 @@ func (e *Engine) tryIncrementalJSONL(
 	}
 
 	if isCodexFormatAgent(agent) {
+		var resolved bool
+		toolCallUpdates, resolved, err = e.resolveCodexTimingUpdates(ctx, inc.ID, toolCallUpdates)
+		if err != nil {
+			lease.Release()
+			return processResult{err: err}, true
+		}
+		if !resolved {
+			lease.Release()
+			return processResult{forceReplace: true, fullParseReason: "tool timing for a reused call ID"}, false
+		}
 		prepareCodexResultIdentities(newMsgs, toolCallUpdates)
 	}
 	if len(toolCallUpdates) > 0 {
