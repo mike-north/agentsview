@@ -59,6 +59,7 @@ type manifestSession struct {
 	PRLinks              []db.PRLink `json:"pr_links,omitempty"`
 	SourceSessionID      string      `json:"source_session_id,omitempty"`
 	ForkedFromSessionID  string      `json:"forked_from_session_id,omitempty"`
+	AccountKey           string      `json:"account_key,omitempty"`
 	SourceVersion        string      `json:"source_version,omitempty"`
 	GroupKey             string      `json:"group_key,omitempty"`
 	TranscriptFidelity   string      `json:"transcript_fidelity,omitempty"`
@@ -135,6 +136,7 @@ func manifestSessionFromDB(s db.Session) manifestSession {
 		PRLinks:              s.PRLinks,
 		SourceSessionID:      s.SourceSessionID,
 		ForkedFromSessionID:  s.ForkedFromSessionID,
+		AccountKey:           s.AccountKey,
 		SourceVersion:        s.SourceVersion,
 		GroupKey:             s.GroupKey,
 		TranscriptFidelity:   s.TranscriptFidelity,
@@ -199,6 +201,7 @@ func (m manifestSession) dbSession() db.Session {
 		PRLinks:              m.PRLinks,
 		SourceSessionID:      m.SourceSessionID,
 		ForkedFromSessionID:  m.ForkedFromSessionID,
+		AccountKey:           m.AccountKey,
 		SourceVersion:        m.SourceVersion,
 		GroupKey:             m.GroupKey,
 		TranscriptFidelity:   m.TranscriptFidelity,

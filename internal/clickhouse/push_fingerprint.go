@@ -110,13 +110,15 @@ func (s *Sync) snapshotFingerprint(
 	// existed and an upgrade rewrites nothing.
 	full, err := hashJSON(sess.ID, struct {
 		SessionFields []any
-		// Omitted when empty so sessions without a fork source keep the
-		// fingerprints they had before the column existed.
+		// Omitted when empty so sessions without these values keep the
+		// fingerprints they had before the columns existed.
 		ForkedFromSessionID string `json:",omitzero"`
+		AccountKey          string `json:",omitzero"`
 		SessionContent      `json:",inline"`
 	}{
 		SessionFields:       sessionFingerprintFields(sess, db.MirroredSessionMachine(sess, s.machine), snapshot.IsLaunched),
 		ForkedFromSessionID: sess.ForkedFromSessionID,
+		AccountKey:          sess.AccountKey,
 		SessionContent:      content,
 	})
 	if err != nil {
@@ -212,6 +214,7 @@ var derivedSessionColumns = map[string]string{
 	"last_message_at":             "derived from the messages the fingerprint hashes",
 	"agentsview_push_fingerprint": "the fingerprint itself",
 	"forked_from_session_id":      "hashed beside the session fields, only when set",
+	"account_key":                 "hashed beside the session fields, only when set",
 	// A push writes both with the content; they describe it.
 	"agentsview_content_fingerprint": "the content fingerprint itself",
 	"content_version":                "push bookkeeping",
