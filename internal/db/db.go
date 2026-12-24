@@ -856,9 +856,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (268: record when Claude Code sent the request for each response.)
 // (269: key each Claude and Codex session by the login that created it.)
 // (270: keep the time of Codex tool results that carry no text.)
+// (271: record when Claude tool calls began to run.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 270
+	dataVersion                         = 271
 )
 
 const archiveOnlyVersionBase = 1 << 20

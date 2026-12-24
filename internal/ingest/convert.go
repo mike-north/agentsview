@@ -83,7 +83,9 @@ func ConvertMessagesContext(
 		if err != nil {
 			return nil, err
 		}
-		if parser.IsCodexFormatAgent(agent) {
+		// These agents can store an event before a later append adds the call's
+		// result, which is compared with the stored events.
+		if parser.IsCodexFormatAgent(agent) || agent == parser.AgentClaude {
 			for j := range toolCalls {
 				for k := range toolCalls[j].ResultEvents {
 					db.PrepareToolResultEvent(&toolCalls[j].ResultEvents[k])

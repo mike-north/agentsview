@@ -35,10 +35,12 @@ func claudeRequestRef(entryType string, line []byte) string {
 	return gjson.GetBytes(line, "requestRef").Str
 }
 
-// readBefore notes the request records that end before offset, up to
-// claudeRequestLookback. It reports whether it read from the start of the file.
-func (r claudeRequestTimes) readBefore(
+// readClaudeRecordsBefore notes the requests and tool starts in the records that
+// end before offset, up to claudeRequestLookback. It reports whether it read from
+// the start of the file.
+func readClaudeRecordsBefore(
 	ctx context.Context, path string, offset int64,
+	requests claudeRequestTimes, toolStarts claudeToolStarts,
 ) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -55,9 +57,13 @@ func (r claudeRequestTimes) readBefore(
 	}
 	// A first line cut by the window is not valid JSON.
 	for line := range bytes.Lines(data) {
-		if bytes.Contains(line, []byte(`"api-request"`)) && gjson.ValidBytes(line) {
-			r.note(gjson.GetBytes(line, "type").Str, line)
+		if !bytes.Contains(line, []byte(`"api-request"`)) && !bytes.Contains(line, []byte(`"call-started"`)) ||
+			!gjson.ValidBytes(line) {
+			continue
 		}
+		entryType := gjson.GetBytes(line, "type").Str
+		requests.note(entryType, line)
+		toolStarts.note(entryType, line)
 	}
 	return start == 0, nil
 }

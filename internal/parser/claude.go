@@ -72,6 +72,9 @@ type dagEntry struct {
 	timestamp  time.Time
 	// requestSentAt is the time of the api-request record a response names.
 	requestSentAt time.Time
+	// toolStarts is shared by all entries of a parse, because the record of a
+	// start can stand before or after the record of its call.
+	toolStarts claudeToolStarts
 	// outputs holds the saved tool outputs that blocks of line name by index.
 	outputs *claudeSavedOutputs
 	// hidden marks copied ancestry a marked fork keeps only as branch
@@ -179,6 +182,7 @@ func claudeParseFile(
 		entries          = make([]dagEntry, 0)
 		savedOutputs     = newClaudeSavedOutputs()
 		requests         = make(claudeRequestTimes)
+		toolStarts       = make(claudeToolStarts)
 		attachments      []claudeAttachment
 		hasAnyUUID       bool
 		allHaveUUID      bool
@@ -449,6 +453,7 @@ func claudeParseFile(
 			continue
 		}
 		requests.note(entryType, lineBytes)
+		toolStarts.note(entryType, lineBytes)
 		if entryType != "user" && entryType != "assistant" {
 			continue
 		}
@@ -520,6 +525,7 @@ func claudeParseFile(
 			hidden:     kept,
 
 			requestSentAt: requests[claudeRequestRef(entryType, lineBytes)],
+			toolStarts:    toolStarts,
 		})
 		lineIndex++
 	}
@@ -1078,6 +1084,8 @@ type ClaudeSubagentLink struct {
 	ResultStatus      string
 	ResultTimestamp   time.Time
 	HasResult         bool
+	// StartedAt is when the call began to run, if this link reports it.
+	StartedAt time.Time
 }
 
 // claudeStoredIdentity carries the session identity values already
@@ -1147,6 +1155,7 @@ func claudeParseSessionFrom(
 		subagentMap  = make(map[string]string)
 		lineIndex    = startOrdinal
 		requests     = make(claudeRequestTimes)
+		toolStarts   = make(claudeToolStarts)
 		// earlierRequests maps an entry to a request record that the
 		// appended lines do not contain.
 		earlierRequests = make(map[int]string)
@@ -1266,6 +1275,7 @@ func claudeParseSessionFrom(
 				return
 			}
 			requests.note(entryType, []byte(line))
+			toolStarts.note(entryType, []byte(line))
 			if entryType != "user" &&
 				entryType != "assistant" {
 				return
@@ -1286,6 +1296,7 @@ func claudeParseSessionFrom(
 				outputs:    savedOutputs,
 
 				requestSentAt: sentAt,
+				toolStarts:    toolStarts,
 			})
 			lineIndex++
 		},
@@ -1297,10 +1308,13 @@ func claudeParseSessionFrom(
 		)
 	}
 
+	appendedCalls := claudeToolUseIDs(entries)
+	lateStarts := toolStarts.missingFrom(appendedCalls)
 	// Claude Code writes the request record before it waits for the response,
-	// so a sync often stores one and reads the other later.
-	if len(earlierRequests) > 0 {
-		complete, err := requests.readBefore(ctx, path, offset)
+	// so a sync often stores one and reads the other later. It also writes a
+	// call that started before the response was complete ahead of the response.
+	if len(earlierRequests) > 0 || toolStarts.lacksAny(appendedCalls) {
+		complete, err := readClaudeRecordsBefore(ctx, path, offset, requests, toolStarts)
 		if err != nil {
 			return nil, nil, time.Time{}, 0, err
 		}
@@ -1373,7 +1387,7 @@ func claudeParseSessionFrom(
 	// link writer instead of re-parsing the whole transcript. Map-derived
 	// links come first so the database's first-non-empty-wins rule preserves
 	// the same precedence as the full parser.
-	links := claudeSubagentMapLinks(subagentMap)
+	links := append(claudeSubagentMapLinks(subagentMap), toolStarts.links(lateStarts)...)
 	needsWebSearchFullParse, err := needsClaudeFullParseForWebSearchCounts(ctx, entries)
 	if err != nil {
 		return nil, nil, time.Time{}, 0, err
@@ -1782,6 +1796,7 @@ func extractMessagesFrom(
 
 		content := gjson.Get(e.line, "message.content")
 		text, thinkingText, dialogueText, hasThinking, hasToolUse, tcs, trs := extractTextContent(ctx, content, e.toolResult)
+		e.toolStarts.addTo(tcs)
 		originalContent := text
 		var images promptImages
 		if e.entryType == "user" {
@@ -3335,6 +3350,7 @@ func extractMessagesContext(
 
 		content := gjson.Get(e.line, "message.content")
 		text, thinkingText, dialogueText, hasThinking, hasToolUse, tcs, trs := extractTextContent(ctx, content, e.toolResult)
+		e.toolStarts.addTo(tcs)
 		originalContent := text
 		var images promptImages
 		if e.entryType == "user" {
