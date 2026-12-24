@@ -626,6 +626,17 @@ fixtures retain this field; missing identities remain source-local.
   and 2.1.301 through 2.1.357 (present in main and subagent transcripts, two
   overloaded attempts, and a fork). Data version 268 reparses Claude-format
   sources that mention `requestRef`.
+- **Creating login (`session-owner`, checked 2026-12-23):** Claude Code signed in
+  with an account appends a `session-owner` record with `accountUuid`,
+  `organizationUuid`, and `sessionId` whenever a process opens or closes the
+  session. Resuming or forking under a second login still writes the first
+  login, so the record names the login that created the session. One person has
+  the same `accountUuid` in every organization, so AgentsView hashes both IDs
+  into `account_key` and stores neither. API-key sessions, `setup-token`
+  sessions and subagent transcripts have no such record. Verified with synthetic
+  logins on Claude Code 2.1.330 and 2.1.357 (present) and 2.1.200, 2.1.291 and
+  2.1.301 (absent). Data version 269 reparses Claude-format sources that mention
+  `session-owner`.
 - **Session cost total (`cost-state`, checked 2026-11-11):** Claude Code appends
   `cost-state` records with `totalCostUSD`, `hasUnknownModelCost`, and
   per-model `modelUsage` (`inputTokens`, `outputTokens`, `thinkingTokens`,
@@ -1386,6 +1397,17 @@ fixtures retain this field; missing identities remain source-local.
   includes `cwd`. The
   `internal/parser/testdata/codex/standard_session.jsonl` fixture shows the
   metadata shape, and `TestCodexStartCwdFirstOwnerRecord` covers selection.
+
+- **Creating login (checked 2026-12-23 at `rust-v0.179.0`):** `session_meta`
+  carries `creator_account_id` and `creator_user_id`, which the producer
+  documents as the ChatGPT account selected when the thread was created and never
+  updated on resume. They come from the same token claims as the Codex Cloud
+  account key, so AgentsView hashes them the same way into `account_key` and a
+  login has one key for local and cloud chats. AgentsView stores neither ID.
+  Threads without a user ID, such as API-key threads, get no key. A
+  synthetic-login run of 0.179.0 confirmed both fields in a main and a subagent
+  rollout; `TestCodexSessionKeepsCreatingLogin` covers them. Data version 269
+  reparses Codex-format sources that mention `creator_account_id`.
 
 - **Ordinary fork lineage (checked 2026-10-27 at
   `6b9826e3aa83b1a5947db50f4332cb9c65f1b340`):** Current Codex

@@ -2421,7 +2421,7 @@ func orphanSessionCols(ctx context.Context, tx *sql.Tx) string {
 		"duplicate_prompt_count", "no_code_context_count",
 		"runaway_tool_loop_count",
 		"cwd", "start_cwd", "git_branch", "pr_links", "structured_pr_links", "source_session_id",
-		"forked_from_session_id",
+		"forked_from_session_id", "account_key",
 		"source_version", "group_key", "transcript_fidelity", "parser_malformed_lines",
 		"is_truncated", "last_write_incremental", "grok_legacy_turns",
 		"termination_status", "transcript_revision",

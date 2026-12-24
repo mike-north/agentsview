@@ -4783,3 +4783,78 @@ func TestClaudeRequestTimeScopedUpgrade(t *testing.T) {
 	require.NotNil(t, timed.FilePath)
 	assert.Equal(t, timedPath, *timed.FilePath)
 }
+
+func TestSessionAccountScopedUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	claudeRoot, codexRoot := t.TempDir(), t.TempDir()
+	projectDir := filepath.Join(claudeRoot, "-workspace-demo")
+	claudeRow := func(id string) string {
+		return `{"type":"user","timestamp":"2026-12-20T10:00:00Z","uuid":"u1","sessionId":"` + id + `","cwd":"/workspace/demo","message":{"role":"user","content":"start"}}`
+	}
+	dbtest.WriteTestFile(t, filepath.Join(projectDir, "owned.jsonl"), []byte(testjsonl.JoinJSONL(
+		`{"type":"session-owner","accountUuid":"account","organizationUuid":"organization","sessionId":"owned"}`,
+		claudeRow("owned"),
+	)))
+	dbtest.WriteTestFile(t, filepath.Join(projectDir, "unowned.jsonl"), []byte(testjsonl.JoinJSONL(claudeRow("unowned"))))
+	const codexUUID = "0198c0de-0000-7000-8000-000000026010"
+	dbtest.WriteTestFile(t, filepath.Join(codexRoot, "2026", "12", "20", "rollout-2026-12-20T10-00-00-"+codexUUID+".jsonl"),
+		[]byte(testjsonl.JoinJSONL(
+			`{"timestamp":"2026-12-20T10:00:00Z","type":"session_meta","payload":{"id":"`+codexUUID+`","cwd":"/workspace/demo","originator":"codex_exec","creator_user_id":"user","creator_account_id":"workspace"}}`,
+			`{"timestamp":"2026-12-20T10:00:01Z","type":"event_msg","payload":{"type":"user_message","message":"start"}}`,
+		)))
+
+	database := dbtest.OpenTestDB(t)
+	cfg := sync.EngineConfig{
+		Machine: "local",
+		AgentDirs: map[parser.AgentType][]string{
+			parser.AgentClaude: {claudeRoot}, parser.AgentCodex: {codexRoot},
+		},
+		DisableFilesystemProjectDiscovery: true,
+	}
+	engine := sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	require.Equal(t, 3, engine.SyncAll(ctx, nil).Synced)
+	requireAccounts := func(database *db.DB, claude, codex string) {
+		t.Helper()
+		for id, want := range map[string]string{"owned": claude, "unowned": "", "codex:" + codexUUID: codex} {
+			session, err := database.GetSession(ctx, id)
+			require.NoError(t, err)
+			require.NotNil(t, session, id)
+			assert.Equal(t, want, session.AccountKey, id)
+		}
+	}
+	claudeKey := parser.AccountKeyFor("organization", "account")
+	codexKey := parser.AccountKeyFor("workspace", "user")
+	requireAccounts(database, claudeKey, codexKey)
+
+	engine.Close()
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		for _, statement := range []string{
+			`UPDATE sessions SET data_version = 268, account_key = ''`,
+			`PRAGMA user_version = 268`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	dbPath := database.Path()
+	require.NoError(t, database.Close())
+	needsSync, fullRebuild, _, err := db.ArchiveResyncState(ctx, dbPath)
+	require.NoError(t, err)
+	assert.True(t, needsSync)
+	assert.False(t, fullRebuild)
+
+	reopened, err := db.OpenIsolated(ctx, dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	requireAccounts(reopened, "", "")
+	engine = sync.NewEngine(ctx, reopened, cfg)
+	t.Cleanup(engine.Close)
+	stats := engine.SyncAll(ctx, nil)
+	require.Zero(t, stats.Failed)
+	require.Equal(t, 2, stats.Synced, "only sessions that name a login reparse")
+	requireAccounts(reopened, claudeKey, codexKey)
+}

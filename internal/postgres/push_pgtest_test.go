@@ -3782,17 +3782,18 @@ func TestPushKeepsExternalParentFromPreparation(t *testing.T) {
 	assert.Empty(t, parent)
 }
 
-func TestPushMirrorsForkSource(t *testing.T) {
+func TestPushMirrorsForkSourceAndAccount(t *testing.T) {
 	t.Parallel()
 	local, syncer, _ := newUsageJournalFixture(t)
 	ctx := t.Context()
 	pgKeptSession(t, local, "fork", "project-a", "2026-06-14")
 	pgKeptPush(t, syncer, true)
 
-	// A later push updates a fork source added to a mirrored session.
+	// A later push updates values added to a mirrored session.
 	session, err := local.GetSessionFull(ctx, "fork")
 	require.NoError(t, err)
 	session.ForkedFromSessionID = "original"
+	session.AccountKey = "account"
 	require.NoError(t, local.UpsertSession(ctx, *session))
 	require.NoError(t, local.BumpLocalModifiedAt(ctx, "fork"))
 	pgKeptPush(t, syncer, false)
@@ -3801,4 +3802,5 @@ func TestPushMirrorsForkSource(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	assert.Equal(t, "original", got.ForkedFromSessionID)
+	assert.Equal(t, "account", got.AccountKey)
 }
