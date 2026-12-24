@@ -758,7 +758,7 @@ type claudeCompactField struct {
 // claudeCompactEntry holds the fields compactClaudeEntry keeps from one line:
 // some top-level fields, and some fields of four nested objects.
 type claudeCompactEntry struct {
-	top           [11]claudeCompactField
+	top           [15]claudeCompactField
 	snapshot      [1]claudeCompactField
 	message       [5]claudeCompactField
 	toolUseResult [3]claudeCompactField
@@ -782,6 +782,10 @@ func newClaudeCompactEntry() claudeCompactEntry {
 			{name: "turnOrigin"},
 			{name: "effort"},
 			{name: "planContent"},
+			{name: "toolDenialKind"},
+			{name: "toolDenialBeforeRun"},
+			{name: "toolCallEnded"},
+			{name: "permissionDecision"},
 		},
 		snapshot: [...]claudeCompactField{{name: "timestamp"}},
 		message: [...]claudeCompactField{
@@ -1537,7 +1541,7 @@ func collectClaudeUnmatchedToolResults(
 			if part.Get("type").Str != "tool_result" {
 				return true
 			}
-			result, ok := e.outputs.toolResult(part)
+			result, ok := e.toolResult(part)
 			if !ok {
 				return true
 			}
@@ -1716,7 +1720,7 @@ func extractMessagesFrom(
 		}
 
 		content := gjson.Get(e.line, "message.content")
-		text, thinkingText, dialogueText, hasThinking, hasToolUse, tcs, trs := extractTextContent(ctx, content, e.outputs.toolResult)
+		text, thinkingText, dialogueText, hasThinking, hasToolUse, tcs, trs := extractTextContent(ctx, content, e.toolResult)
 		originalContent := text
 		var images promptImages
 		if e.entryType == "user" {
@@ -2210,7 +2214,7 @@ func extractToolResultAgentIDLink(
 		if block.Get("type").Str != "tool_result" {
 			return true
 		}
-		result, ok := outputs.toolResult(block)
+		result, ok := outputs.toolResult(line, block)
 		if !ok {
 			return true
 		}
@@ -2958,12 +2962,43 @@ func (o *claudeSavedOutputs) truncate(n int) {
 	o.texts = o.texts[:n]
 }
 
+// toolResult reads one of the entry's tool_result blocks.
+func (e dagEntry) toolResult(block gjson.Result) (ParsedToolResult, bool) {
+	return e.outputs.toolResult(e.line, block)
+}
+
+// claudeToolErrorStatus returns the status of a failed tool_result on line.
+// Claude Code writes toolDenialKind on both calls that never ran and calls the
+// user stopped while they ran, so "user-rejected" alone stays "errored". Newer
+// versions add the decision, which Claude Code makes before a call runs.
+func claudeToolErrorStatus(line string) string {
+	kind := gjson.Get(line, "toolDenialKind").Str
+	switch {
+	case kind == "":
+		return "errored"
+	case gjson.Get(line, "toolCallEnded").Str == "stopped_during_run":
+		return "cancelled"
+	case kind == "permission-rule", kind == "automode-blocked", kind == "automode-unavailable",
+		gjson.Get(line, "toolDenialBeforeRun").Bool(),
+		gjson.Get(line, "permissionDecision.decision").Str == "reject":
+		return "denied"
+	default:
+		return "errored"
+	}
+}
+
 // toolResult is parseToolResult for a block of a line that
 // resolveClaudePersistedToolResultsContext may have rewritten.
-func (o *claudeSavedOutputs) toolResult(block gjson.Result) (ParsedToolResult, bool) {
+func (o *claudeSavedOutputs) toolResult(line string, block gjson.Result) (ParsedToolResult, bool) {
 	result, ok := parseToolResult(block)
-	if !ok || o == nil {
-		return result, ok
+	if !ok {
+		return result, false
+	}
+	if result.Status == "errored" {
+		result.Status = claudeToolErrorStatus(line)
+	}
+	if o == nil {
+		return result, true
 	}
 	index := block.Get(o.key)
 	if !index.Exists() {
@@ -3235,7 +3270,7 @@ func extractMessagesContext(
 		}
 
 		content := gjson.Get(e.line, "message.content")
-		text, thinkingText, dialogueText, hasThinking, hasToolUse, tcs, trs := extractTextContent(ctx, content, e.outputs.toolResult)
+		text, thinkingText, dialogueText, hasThinking, hasToolUse, tcs, trs := extractTextContent(ctx, content, e.toolResult)
 		originalContent := text
 		var images promptImages
 		if e.entryType == "user" {

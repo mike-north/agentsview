@@ -4379,3 +4379,73 @@ func TestClaudeBackgroundForkUpgradeRestoresSharedOpening(t *testing.T) {
 		"SELECT content FROM messages WHERE session_id=? ORDER BY ordinal LIMIT 1", forkA).Scan(&first))
 	assert.Equal(t, "first question", first)
 }
+
+func TestClaudeDeniedToolScopedUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root := t.TempDir()
+	for id, denial := range map[string]string{"refused": `"toolDenialKind":"permission-rule",`, "failed": ""} {
+		dbtest.WriteTestFile(t, filepath.Join(root, "-workspace-demo", id+".jsonl"), []byte(testjsonl.JoinJSONL(
+			`{"type":"user","timestamp":"2026-12-20T10:00:00Z","uuid":"u1","sessionId":"`+id+`","cwd":"/workspace/demo","message":{"role":"user","content":"deploy"}}`,
+			`{"type":"assistant","timestamp":"2026-12-20T10:00:01Z","uuid":"a1","parentUuid":"u1","sessionId":"`+id+`","message":{"id":"m1","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"make deploy"}}]}}`,
+			`{"type":"user","timestamp":"2026-12-20T10:00:02Z","uuid":"u2","parentUuid":"a1","sessionId":"`+id+`",`+denial+`"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"synthetic result","is_error":true}]}}`,
+		)))
+	}
+
+	database := dbtest.OpenTestDB(t)
+	cfg := sync.EngineConfig{
+		Machine:                           "local",
+		AgentDirs:                         map[parser.AgentType][]string{parser.AgentClaude: {root}},
+		DisableFilesystemProjectDiscovery: true,
+	}
+	engine := sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	require.Equal(t, 2, engine.SyncAll(ctx, nil).Synced)
+	statuses := func(database *db.DB) map[string]string {
+		t.Helper()
+		got := map[string]string{}
+		for _, id := range []string{"refused", "failed"} {
+			messages, err := database.GetAllMessages(ctx, id)
+			require.NoError(t, err)
+			for _, message := range messages {
+				for _, call := range message.ToolCalls {
+					for _, event := range call.ResultEvents {
+						got[id] += event.Status
+					}
+				}
+			}
+		}
+		return got
+	}
+	want := map[string]string{"refused": "denied", "failed": "errored"}
+	require.Equal(t, want, statuses(database))
+	engine.Close()
+
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		for _, statement := range []string{
+			`UPDATE tool_result_events SET status = 'errored'`,
+			`UPDATE sessions SET data_version = 260`,
+			`PRAGMA user_version = 260`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	dbPath := database.Path()
+	require.NoError(t, database.Close())
+	_, fullRebuild, _, err := db.ArchiveResyncState(ctx, dbPath)
+	require.NoError(t, err)
+	assert.False(t, fullRebuild)
+
+	reopened, err := db.OpenIsolated(ctx, dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	engine = sync.NewEngine(ctx, reopened, cfg)
+	t.Cleanup(engine.Close)
+	stats := engine.SyncAll(ctx, nil)
+	require.Zero(t, stats.Failed)
+	require.Equal(t, 1, stats.Synced, "only the session with a denial record reparses")
+	assert.Equal(t, want, statuses(reopened))
+}
