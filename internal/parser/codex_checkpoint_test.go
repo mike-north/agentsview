@@ -26,6 +26,7 @@ func TestCodexCursorStateCheckpointRoundTrip(t *testing.T) {
 		lastTokenUsageDigest:       [sha256.Size]byte{1, 2, 3},
 		lastTokenUsageRecordDigest: [sha256.Size]byte{4, 5, 6},
 		lastTokenUsageResponseID:   "response-1",
+		continuesHistoryBase:       true,
 		forkGate: codexForkGate{
 			active:          true,
 			parentSessionID: "019f0000-0000-7000-8000-000000000000",
