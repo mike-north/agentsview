@@ -847,9 +847,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (259: count Kimi input and cache tokens from StatusUpdate.)
 // (260: count Cline session costs instead of adding message estimates.)
 // (261: tell denied and cancelled Claude tool calls from failed ones.)
+// (262: file nested Claude subagents under the subagent that started them.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 261
+	dataVersion                         = 262
 )
 
 const archiveOnlyVersionBase = 1 << 20

@@ -4,6 +4,7 @@ package parser
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json/jsontext"
@@ -564,8 +565,12 @@ func claudeParseFile(
 	} else if opts.aiTitleFallback && !renameSeen {
 		displayName = compatibleAI
 	}
+	if opts.subagentMeta {
+		// The path and every row of a nested subagent name the main session.
+		parentSessionID = cmp.Or(claudeSubagentMetaParentSessionID(path), parentSessionID)
+	}
 	metaTitleOnly := false
-	if displayName == "" && !renameSeen && opts.subagentMetaTitle {
+	if displayName == "" && !renameSeen && opts.subagentMeta {
 		displayName = ReadClaudeSubagentMetaDescription(path)
 		metaTitleOnly = displayName != ""
 	}

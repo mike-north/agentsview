@@ -168,6 +168,7 @@ var dataVersionScopes = map[int][]parser.AgentType{
 	259: {parser.AgentKimi, parser.AgentKimiWork},
 	260: {parser.AgentCline},
 	261: {parser.AgentClaude, parser.AgentCowork, parser.AgentQoder, parser.AgentIcodemate},
+	262: {parser.AgentClaude},
 }
 
 // dataVersionSessionScopes optionally narrows a scoped version to sessions
@@ -186,6 +187,8 @@ var dataVersionSessionScopes = map[int]string{
 	244: "agent NOT IN ('pi', 'omp', 'omo', 'stepcode', 'direct-api', 'prime-agent') OR " + transcriptContains("bashExecution"),
 	253: "(" + transcriptContains("<command-name>") + " OR " + transcriptContains("<bash-input>") + ")",
 	261: transcriptContains("toolDenialKind"),
+	// The parent of a nested subagent comes from its sidecar, not its transcript.
+	262: "(id LIKE 'agent-%' OR id LIKE '%~agent-%')",
 }
 
 // dataVersionUsageOnlyScopes limits projection upgrades to usage-only archives.
