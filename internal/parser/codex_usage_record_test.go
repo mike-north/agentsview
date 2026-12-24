@@ -2,6 +2,7 @@ package parser
 
 import (
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1057,4 +1058,125 @@ func TestCodexForkSkipsRepeatedParentTokenCount(t *testing.T) {
 			assert.Equal(t, tc.want, usageRows(resumed.Messages), "resumed parse")
 		})
 	}
+}
+
+// Codex writes no turn_context for a compaction, only task_started.
+func TestCodexForkCountsCompactionBeforeItsFirstTurn(t *testing.T) {
+	const (
+		parentID = "0198c0de-0000-7000-8000-000000026710"
+		forkID   = "0198c0de-0000-7000-8000-000000026711"
+	)
+	event := func(payload string) string {
+		return `{"type":"event_msg","timestamp":"` + tsLate + `","payload":` + payload + `}`
+	}
+	started := func(id string) string { return event(`{"type":"task_started","turn_id":"` + id + `"}`) }
+	compacted := `{"type":"compacted","timestamp":"` + tsLate + `","payload":{"message":""}}`
+	turn := func(id string) string {
+		return started(id) + "\n" + testjsonl.CodexTurnContextWithIDJSON("gpt-5.4", id, tsLate)
+	}
+	parent := []string{
+		testjsonl.CodexSessionMetaJSON(parentID, "/workspace/project", "codex_cli_rs", tsEarly),
+		turn("parent-1"),
+		testjsonl.CodexMsgJSON("assistant", "copied", tsEarlyS5),
+		codexUsageCountLineWithTotals(t, tsEarlyS5, 100, 40, 12, 5, 112, 100, 40, 12, 5, 112),
+		started("parent-compaction"),
+		codexUsageCountLineWithTotals(t, tsEarlyS5, 300, 100, 32, 9, 332, 200, 60, 20, 4, 220),
+		compacted,
+	}
+	child := append([]string{testjsonl.CodexForkedSessionMetaJSON(forkID, parentID, "/workspace/project", "codex_cli_rs", tsLate)}, parent...)
+	child = append(
+		child,
+		started("fork-compaction"),
+		codexUsageCountLineWithTotals(t, tsLate, 300, 100, 32, 9, 332, 200, 60, 20, 4, 220),
+		codexUsageCountLineWithTotals(t, tsLate, 600, 200, 72, 9, 672, 300, 100, 40, 0, 340),
+		compacted,
+		turn("fork-1"),
+		testjsonl.CodexMsgJSON("assistant", "own", tsLate),
+		codexUsageCountLineWithTotals(t, tsLate, 700, 250, 122, 9, 822, 100, 50, 50, 0, 150),
+	)
+	root := t.TempDir()
+	writeCodexProviderSessionContent(t, root, parentID, testjsonl.JoinJSONL(parent...))
+	path := writeCodexProviderSessionContent(t, root, forkID, testjsonl.JoinJSONL(child...))
+	session, messages, err := newCodexTestProvider(t, root).parseSession(path, "local", false)
+	require.NoError(t, err)
+	assert.Equal(t, 90, session.TotalOutputTokens, "the compaction's 40 and the reply's 50")
+	var boundaries int
+	for _, message := range messages {
+		if message.IsCompactBoundary {
+			boundaries++
+		}
+	}
+	assert.Equal(t, 1, boundaries)
+}
+
+// A copied turn can lack a turn_context, and the parent file can lack it
+// altogether. Neither it nor a compaction in it belongs to the fork when more
+// copied history follows.
+func TestCodexForkLeavesOutCopiedTurnsItsParentLacks(t *testing.T) {
+	const (
+		parentID = "0198c0de-0000-7000-8000-000000026712"
+		forkID   = "0198c0de-0000-7000-8000-000000026713"
+	)
+	event := func(payload string) string {
+		return `{"type":"event_msg","timestamp":"` + tsEarlyS5 + `","payload":` + payload + `}`
+	}
+	started := func(id string) string { return event(`{"type":"task_started","turn_id":"` + id + `"}`) }
+	compacted := `{"type":"compacted","timestamp":"` + tsEarlyS5 + `","payload":{"message":"copied summary"}}`
+	header := testjsonl.CodexSessionMetaJSON(parentID, "/workspace/project", "codex_cli_rs", tsEarly)
+	shared := []string{
+		started("shared"), testjsonl.CodexTurnContextWithIDJSON("gpt-5.4", "shared", tsEarlyS5),
+		testjsonl.CodexMsgJSON("assistant", "copied", tsEarlyS5),
+		codexUsageCountLineWithTotals(t, tsEarlyS5, 600, 200, 72, 9, 672, 300, 100, 40, 0, 340),
+	}
+	missing := []string{
+		started("missing"),
+		testjsonl.CodexMsgJSON("assistant", "copied, not in the parent", tsEarlyS5),
+		codexUsageCountLineWithTotals(t, tsEarlyS5, 100, 40, 12, 5, 112, 100, 40, 12, 5, 112),
+		started("missing-compaction"),
+		codexUsageCountLineWithTotals(t, tsEarlyS5, 300, 100, 32, 9, 332, 200, 60, 20, 4, 220),
+		compacted,
+	}
+	own := []string{
+		started("own"), testjsonl.CodexTurnContextWithIDJSON("gpt-5.4", "own", tsLate),
+		testjsonl.CodexMsgJSON("assistant", "own", tsLate),
+		codexUsageCountLineWithTotals(t, tsLate, 700, 250, 122, 9, 822, 100, 50, 50, 0, 150),
+	}
+	for _, followedBy := range [][]string{shared, append([]string{header}, shared...)} {
+		root := t.TempDir()
+		writeCodexProviderSessionContent(t, root, parentID, testjsonl.JoinJSONL(append([]string{header}, shared...)...))
+		child := slices.Concat(
+			[]string{testjsonl.CodexForkedSessionMetaJSON(forkID, parentID, "/workspace/project", "codex_cli_rs", tsLate), header},
+			missing, followedBy, own,
+		)
+		path := writeCodexProviderSessionContent(t, root, forkID, testjsonl.JoinJSONL(child...))
+		session, messages, err := newCodexTestProvider(t, root).parseSession(path, "local", false)
+		require.NoError(t, err)
+		assert.Equal(t, 50, session.TotalOutputTokens)
+		require.Len(t, messages, 1)
+		assert.Equal(t, "own", messages[0].Content)
+	}
+}
+
+// A review runs in its own file, but its turn starts in the session that asked
+// for it, under the same ID.
+func TestCodexReviewKeepsTurnStartedInItsParent(t *testing.T) {
+	const (
+		parentID = "0198c0de-0000-7000-8000-000000026714"
+		reviewID = "0198c0de-0000-7000-8000-000000026715"
+	)
+	started := `{"type":"event_msg","timestamp":"` + tsLate + `","payload":{"type":"task_started","turn_id":"review"}}`
+	root := t.TempDir()
+	writeCodexProviderSessionContent(t, root, parentID, testjsonl.JoinJSONL(
+		testjsonl.CodexSessionMetaJSON(parentID, "/workspace/project", "codex_cli_rs", tsEarly), started,
+	))
+	path := writeCodexProviderSessionContent(t, root, reviewID, testjsonl.JoinJSONL(
+		`{"type":"session_meta","timestamp":"`+tsLate+`","payload":{"id":"`+reviewID+`","parent_thread_id":"`+parentID+`","cwd":"/workspace/project","source":{"subagent":"review"}}}`,
+		started, testjsonl.CodexTurnContextWithIDJSON("gpt-5.4", "review", tsLate),
+		testjsonl.CodexMsgJSON("assistant", "own review", tsLate),
+		codexUsageCountLineWithTotals(t, tsLate, 100, 40, 12, 5, 112, 100, 40, 12, 5, 112),
+	))
+	session, messages, err := newCodexTestProvider(t, root).parseSession(path, "local", false)
+	require.NoError(t, err)
+	assert.Equal(t, 12, session.TotalOutputTokens)
+	require.Len(t, messages, 1)
 }
