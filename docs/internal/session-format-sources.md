@@ -1170,6 +1170,23 @@ fixtures retain this field; missing identities remain source-local.
   `TestCodexPostCompactionIncrementalMatchesFullParse` cover these cases.
 
 
+- **Compaction turns in forks (checked 2026-12-24 with files written by Codex
+  0.110.0, 0.133.0, 0.140.0, 0.150.0, 0.160.0, and 0.179.0):** Every turn begins
+  with `task_started`, which carries its `turn_id`. Regular turns add a
+  `turn_context` with the same ID next, but a compaction writes it only after its
+  result, or not at all. `task_started` alone is no boundary: a review writes it
+  under the same ID in its own file and in the session that asked for it, and a
+  fork can hold copied turns that the parent file lacks. The replay gate therefore
+  still opens at a `turn_context`. Once open, it also reads the lines before it,
+  back to the first compaction whose `task_started` the parent lacks and that no
+  copied turn or `session_meta` follows. Data version 266 reparses sessions whose
+  transcript names a fork or parent thread.
+  `TestCodexForkCountsCompactionBeforeItsFirstTurn`,
+  `TestCodexForkLeavesOutCopiedTurnsItsParentLacks`,
+  `TestCodexReviewKeepsTurnStartedInItsParent`, and
+  `TestCodexForkKeepsCompactionBeforeItsFirstTurnWhenParentArrivesLate` cover
+  these cases.
+
 - **Repeated fork token totals (checked 2026-12-23 with files written by Codex
   versions from 0.110.0 through 0.150.0):** Codex starts a fork from its parent's last `token_count` info
   ([session/mod.rs](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/session/mod.rs#L2058-L2104))
