@@ -37,9 +37,9 @@ func TestCodexForkParentTurnsCombinesPages(t *testing.T) {
 	p := factory.NewProvider(cfg).(*codexProvider)
 	ids, ok := p.parentTurnResolver(t.Context(), source.Opaque.(codexSource).Path)(revertThread)
 	require.True(t, ok)
-	require.Len(t, ids, pages*turns+1)
-	_, hasHead := ids["head-turn"]
-	_, hasPage := ids["page-0-turn-0"]
+	require.Len(t, ids.contexts, pages*turns+1)
+	_, hasHead := ids.contexts["head-turn"]
+	_, hasPage := ids.contexts["page-0-turn-0"]
 	assert.True(t, hasHead)
 	assert.True(t, hasPage)
 }
@@ -72,7 +72,7 @@ func TestCodexParentTurnCache(t *testing.T) {
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	key := codexParentTurnCacheKeyFor(path, info)
-	turns := map[string]struct{}{"opaque-turn": {}}
+	turns := codexParentTurns{contexts: map[string]struct{}{"opaque-turn": {}}}
 
 	cache := newCodexParentTurnCache(1)
 	cache.Put([]codexParentTurnCacheKey{key}, turns)
@@ -82,7 +82,7 @@ func TestCodexParentTurnCache(t *testing.T) {
 
 	other := key
 	other.path = filepath.Join(filepath.Dir(path), "other.jsonl")
-	cache.Put([]codexParentTurnCacheKey{other}, map[string]struct{}{"other": {}})
+	cache.Put([]codexParentTurnCacheKey{other}, codexParentTurns{contexts: map[string]struct{}{"other": {}}})
 	_, kept := cache.Get([]codexParentTurnCacheKey{key})
 	assert.False(t, kept)
 }
@@ -137,10 +137,12 @@ func TestCodexParentTurnCacheClonesKeysAndMetadata(t *testing.T) {
 		`{"timestamp":"2026-11-01T00:00:01Z","type":"turn_context","payload":{"turn_id":"turn-0","model":"gpt-5","effort":"high","developer_instructions":%q}}`,
 		strings.Repeat("x", 1024),
 	)
-	turnID, ok := codexTurnContextID(rawLine)
-	require.True(t, ok)
-	assert.Equal(t, "turn-0", turnID)
-	assertStringNotAliasingLine(t, rawLine, turnID, "parent turn_id")
+	parentTurns := codexParentTurns{contexts: map[string]struct{}{}}
+	parentTurns.add(rawLine)
+	require.Contains(t, parentTurns.contexts, "turn-0")
+	for turnID := range parentTurns.contexts {
+		assertStringNotAliasingLine(t, rawLine, turnID, "parent turn_id")
+	}
 
 	var builder codexSessionBuilder
 	_, err := builder.processLine(t.Context(), rawLine)
@@ -158,7 +160,7 @@ func TestCodexParentTurnCacheClonesKeysAndMetadata(t *testing.T) {
 
 	ids, resolved := p.parentTurnResolver(t.Context(), childPath)(parentID)
 	require.True(t, resolved)
-	require.Len(t, ids, turns)
+	require.Len(t, ids.contexts, turns)
 
 	// Verify parsed message metadata reuses constant strings rather than slicing lines.
 	childRef, found, err := p.FindSource(t.Context(), FindSourceRequest{StoredFilePath: childPath})
@@ -189,6 +191,6 @@ func BenchmarkCodexParentTurnResolver(b *testing.B) {
 		p := newCodexProviderFactory(factory.Definition()).NewProvider(ProviderConfig{Roots: []string{root}}).(*codexProvider)
 		ids, resolved := p.parentTurnResolver(b.Context(), childPath)(parentID)
 		require.True(b, resolved)
-		require.Len(b, ids, turns)
+		require.Len(b, ids.contexts, turns)
 	}
 }

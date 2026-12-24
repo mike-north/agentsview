@@ -81,7 +81,8 @@ type codexSessionBuilder struct {
 	// batches into a scratch store.
 	sink                        CodexSessionSink
 	resolveParentTurns          codexParentTurnResolver
-	parentTurnIDs               map[string]struct{}
+	parentTurns                 codexParentTurns
+	heldFork                    codexHeldForkLines
 	firstMessage                string
 	startedAt                   time.Time
 	endedAt                     time.Time
@@ -153,7 +154,28 @@ func (g *codexForkGate) retryReason() string {
 	return "could not read the Codex session it was forked from (" + g.parentSessionID + ")"
 }
 
-type codexParentTurnResolver func(string) (map[string]struct{}, bool)
+// codexParentTurns names the turns in a parent transcript.
+type codexParentTurns struct {
+	// contexts holds the IDs its turn_context rows carry.
+	contexts map[string]struct{}
+	// started holds the IDs its task_started rows carry. Every turn has one,
+	// but a compaction may have no turn_context.
+	started map[string]struct{}
+}
+
+type codexParentTurnResolver func(string) (codexParentTurns, bool)
+
+// codexHeldForkLines keeps the lines of a fork that follow a turn the parent
+// does not have, until it is clear whether they are the fork's own compaction.
+type codexHeldForkLines struct {
+	lines     []codexHeldForkLine
+	compacted bool
+}
+
+type codexHeldForkLine struct {
+	number int
+	text   string
+}
 
 // armFromMeta records explicit lineage and activates replay filtering only
 // when the referenced parent transcript was resolved. Missing parents fail
@@ -276,25 +298,113 @@ func (b *codexSessionBuilder) armForkGate(payload gjson.Result) {
 	}
 	resolved := false
 	if parentID != "" && b.resolveParentTurns != nil {
-		b.parentTurnIDs, resolved = b.resolveParentTurns(parentID)
+		b.parentTurns, resolved = b.resolveParentTurns(parentID)
 	}
 	b.forkGate.armFromMeta(payload, resolved)
+}
+
+func (b *codexSessionBuilder) loadParentTurns() {
+	if b.forkGate.active && b.parentTurns.contexts == nil && b.resolveParentTurns != nil {
+		b.parentTurns, _ = b.resolveParentTurns(b.forkGate.parentSessionID)
+	}
 }
 
 func (b *codexSessionBuilder) suppresses(
 	lineType string,
 	payload gjson.Result,
 ) bool {
-	if b.forkGate.active && b.parentTurnIDs == nil &&
-		b.resolveParentTurns != nil {
-		b.parentTurnIDs, _ = b.resolveParentTurns(b.forkGate.parentSessionID)
-	}
+	b.loadParentTurns()
 	wasActive := b.forkGate.active
-	suppressed := b.forkGate.suppresses(lineType, payload, b.parentTurnIDs)
+	suppressed := b.forkGate.suppresses(lineType, payload, b.parentTurns.contexts)
 	if wasActive && !b.forkGate.active {
 		b.clearUsageRecordKeys()
 	}
 	return suppressed
+}
+
+// holdForkLine keeps back a line that may belong to a compaction the fork
+// itself made before its first turn. Such a compaction starts with task_started
+// and writes its turn_context late or not at all, so the replay gate alone would
+// take it for copied history. A task_started ID the parent lacks is not enough
+// to open the gate, because a copied turn can lack one too. The lines wait until
+// a turn_context, a copied session_meta, or a turn of the parent decides.
+func (b *codexSessionBuilder) holdForkLine(ctx context.Context, line string) (bool, error) {
+	if !b.forkGate.active {
+		return false, nil
+	}
+	b.loadParentTurns()
+	payload := gjson.Get(line, "payload")
+	turnID := payload.Get("turn_id").Str
+	_, inherited := b.parentTurns.contexts[turnID]
+	switch gjson.Get(line, "type").Str {
+	case codexTypeTurnContext:
+		return false, b.releaseForkLines(ctx, !inherited)
+	case codexTypeSessionMeta:
+		if payload.Get("id").Str != b.sessionID {
+			return false, b.releaseForkLines(ctx, false)
+		}
+	case codexTypeCompacted:
+		b.heldFork.compacted = len(b.heldFork.lines) > 0
+	case codexTypeEventMsg:
+		if turnID == "" || payload.Get("type").Str != "task_started" {
+			break
+		}
+		if _, started := b.parentTurns.started[turnID]; started || inherited {
+			return false, b.releaseForkLines(ctx, false)
+		}
+		if !b.heldFork.compacted {
+			if err := b.releaseForkLines(ctx, false); err != nil {
+				return false, err
+			}
+		}
+		b.heldFork.lines = append(b.heldFork.lines, codexHeldForkLine{number: b.sourceLine, text: line})
+		return true, nil
+	}
+	if len(b.heldFork.lines) == 0 {
+		return false, nil
+	}
+	b.heldFork.lines = append(b.heldFork.lines, codexHeldForkLine{number: b.sourceLine, text: line})
+	return true, nil
+}
+
+// releaseForkLines reads the held lines. They are the fork's own when a
+// compaction is among them and no copied history follows.
+func (b *codexSessionBuilder) releaseForkLines(ctx context.Context, own bool) error {
+	held := b.heldFork
+	b.heldFork = codexHeldForkLines{}
+	own = own && held.compacted
+	if own {
+		b.forkGate.active = false
+		b.clearUsageRecordKeys()
+	}
+	last := b.sourceLine
+	for _, line := range held.lines {
+		b.sourceLine = line.number
+		if own && gjson.Get(line.text, "type").Str == codexTypeEventMsg &&
+			gjson.Get(line.text, "payload.type").Str == "task_started" {
+			b.enterSourceTurn(gjson.Get(line.text, "payload.turn_id").Str)
+		}
+		if _, err := b.readLine(ctx, line.text); err != nil {
+			return err
+		}
+	}
+	b.sourceLine = last
+	return nil
+}
+
+// finishForkLines reads lines still held at the end of the file. The gate stays
+// closed, so that the next read starts over: more copied history may follow.
+func (b *codexSessionBuilder) finishForkLines(ctx context.Context) error {
+	active := b.forkGate.active
+	err := b.releaseForkLines(ctx, true)
+	b.forkGate.active = active
+	return err
+}
+
+func (b *codexSessionBuilder) enterSourceTurn(turnID string) {
+	b.sourceTurnID = strings.Clone(turnID)
+	b.sourceTurnContexts = append(b.sourceTurnContexts, b.sourceTurnID)
+	b.sourceInTurn = true
 }
 
 func (b *codexSessionBuilder) incrementalSeed() codexIncrementalSeed {
@@ -400,6 +510,13 @@ func (b *codexSessionBuilder) processLine(ctx context.Context,
 	line string,
 ) (skip bool, err error) {
 	b.sourceLine++
+	if held, err := b.holdForkLine(ctx, line); held || err != nil {
+		return false, err
+	}
+	return b.readLine(ctx, line)
+}
+
+func (b *codexSessionBuilder) readLine(ctx context.Context, line string) (skip bool, err error) {
 	lineType := gjson.Get(line, "type").Str
 	// A token_usage_record is commonly followed by response_item and
 	// item_completed lines before Codex emits the mirrored token_count, so the
@@ -409,9 +526,7 @@ func (b *codexSessionBuilder) processLine(ctx context.Context,
 		b.expireUsageRecordAtTurn()
 	}
 	if lineType == codexTypeTurnContext {
-		b.sourceTurnID = strings.Clone(gjson.Get(line, "payload.turn_id").Str)
-		b.sourceTurnContexts = append(b.sourceTurnContexts, b.sourceTurnID)
-		b.sourceInTurn = true
+		b.enterSourceTurn(gjson.Get(line, "payload.turn_id").Str)
 	}
 	tsStr := gjson.Get(line, "timestamp").Str
 	ts := parseTimestamp(tsStr)
@@ -2420,16 +2535,16 @@ func (p *codexProvider) parentTurnResolver(
 ) codexParentTurnResolver {
 	ctx = p.parentInventoryContext(ctx)
 	roots := p.parentRoots(childPath)
-	return func(parentID string) (map[string]struct{}, bool) {
+	return func(parentID string) (codexParentTurns, bool) {
 		var paths []string
 		hasOriginal := false
 		for _, root := range roots {
 			if ctx.Err() != nil {
-				return nil, false
+				return codexParentTurns{}, false
 			}
 			parentPaths, err := p.sources.findThreadSourceFiles(ctx, root, parentID)
 			if err != nil {
-				return nil, false
+				return codexParentTurns{}, false
 			}
 			p.sources.threadFiles.recordParent(ctx, root, parentID, parentPaths, CodexParentInventorySource{Agent: p.spec.agent, Path: childPath})
 			for _, path := range parentPaths {
@@ -2447,45 +2562,48 @@ func (p *codexProvider) parentTurnResolver(
 			// The original can return within the same filesystem timestamp
 			// tick. Let the next parse rediscover it instead of caching absence.
 			p.sources.threadFiles.invalidate(roots)
-			return nil, false
+			return codexParentTurns{}, false
 		}
 		files := make([]codexParentTurnCacheKey, 0, len(paths))
 		for _, path := range paths {
 			if ctx.Err() != nil {
-				return nil, false
+				return codexParentTurns{}, false
 			}
 			info, err := os.Stat(path)
 			if err != nil || info.IsDir() {
-				return nil, false
+				return codexParentTurns{}, false
 			}
 			files = append(files, codexParentTurnCacheKeyFor(path, info))
 		}
-		if turnIDs, ok := p.parentTurnCache.Get(files); ok {
-			return turnIDs, true
+		if turns, ok := p.parentTurnCache.Get(files); ok {
+			return turns, true
 		}
-		turnIDs := make(map[string]struct{})
+		turns := codexParentTurns{contexts: make(map[string]struct{}), started: make(map[string]struct{})}
 		for _, path := range paths {
 			_, err := readCodexJSONLFromContext(ctx, path, 0, func(line string) {
-				if turnID, ok := codexTurnContextID(line); ok {
-					turnIDs[turnID] = struct{}{}
-				}
+				turns.add(line)
 			})
 			if err != nil && !errors.Is(err, errCodexIncrementalNeedsFullParse) {
-				return nil, false
+				return codexParentTurns{}, false
 			}
 		}
-		p.parentTurnCache.Put(files, turnIDs)
-		return turnIDs, true
+		p.parentTurnCache.Put(files, turns)
+		return turns, true
 	}
 }
 
-func codexTurnContextID(line string) (string, bool) {
-	if gjson.Get(line, "type").Str != codexTypeTurnContext {
-		return "", false
-	}
+func (t codexParentTurns) add(line string) {
 	// Clone the turn ID so the cached set does not pin the full
 	// turn_context line (which can hold large developer instructions).
-	return strings.Clone(gjson.Get(line, "payload.turn_id").Str), true
+	turnID := func() string { return strings.Clone(gjson.Get(line, "payload.turn_id").Str) }
+	switch gjson.Get(line, "type").Str {
+	case codexTypeTurnContext:
+		t.contexts[turnID()] = struct{}{}
+	case codexTypeEventMsg:
+		if gjson.Get(line, "payload.type").Str == "task_started" {
+			t.started[turnID()] = struct{}{}
+		}
+	}
 }
 
 func (p *codexProvider) parentInventoryContext(ctx context.Context) context.Context {
@@ -2706,6 +2824,9 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 			fmt.Errorf("reading codex %s: %w", path, err)
 	}
 
+	if err := b.finishForkLines(ctx); err != nil {
+		return nil, nil, codexCursorState{}, false, nil, "", "", err
+	}
 	if err := b.flushPendingAgentResultsContext(ctx); err != nil {
 		return nil, nil, codexCursorState{}, false, nil, "", "", err
 	}
@@ -2838,7 +2959,7 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 	}
 
 	if b.forkGate.lineagePositive {
-		sess.CodexFork = &CodexForkInfo{ParentID: b.forkGate.parentSessionID, Resolved: b.forkGate.parentResolved, ParentTurns: b.parentTurnIDs, TurnContexts: b.sourceTurnContexts}
+		sess.CodexFork = &CodexForkInfo{ParentID: b.forkGate.parentSessionID, Resolved: b.forkGate.parentResolved, ParentTurns: b.parentTurns.contexts, TurnContexts: b.sourceTurnContexts}
 	}
 	if err := accumulateMessageTokenUsageContext(ctx, sess, msgs); err != nil {
 		return nil, nil, codexCursorState{}, false, nil, "", "", err
@@ -3137,6 +3258,9 @@ func seedCodexIncrementalStateFromReader(ctx context.Context, agent AgentType,
 		}
 	}
 	if err := lr.Err(); err != nil {
+		return codexIncrementalSeed{}, err
+	}
+	if err := b.finishForkLines(ctx); err != nil {
 		return codexIncrementalSeed{}, err
 	}
 	if err := b.flushPendingAgentResultsContext(ctx); err != nil {
@@ -3533,6 +3657,9 @@ func (p *codexProvider) parseSessionFromWithSources(ctx context.Context,
 		return codexIncrementalParseResult{}, fallbackErr
 	}
 
+	if err := b.finishForkLines(ctx); err != nil {
+		return codexIncrementalParseResult{}, err
+	}
 	if err := b.flushPendingAgentResultsContext(ctx); err != nil {
 		return codexIncrementalParseResult{}, err
 	}
