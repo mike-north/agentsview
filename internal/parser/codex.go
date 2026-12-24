@@ -137,11 +137,6 @@ type codexForkGate struct {
 	// after subagent lineage metadata. Only a positive signal can mark a
 	// session for retry; child-only subagents stay current.
 	lineagePositive bool
-	// resolvedOnce latches whether the parent was ever resolved during
-	// this parse. The in-parse gate resets parentResolved when the first
-	// child turn opens it, so the retry verdict reads this sticky flag
-	// instead.
-	resolvedOnce bool
 }
 
 // retryReason reports the unresolved-parent retry condition captured
@@ -152,7 +147,7 @@ func (g *codexForkGate) retryReason() string {
 	if !g.lineagePositive || g.parentSessionID == "" {
 		return ""
 	}
-	if g.resolvedOnce {
+	if g.parentResolved {
 		return ""
 	}
 	return "could not read the Codex session it was forked from (" + g.parentSessionID + ")"
@@ -174,7 +169,6 @@ func (g *codexForkGate) armFromMeta(payload gjson.Result, parentResolved bool) {
 	}
 	g.parentSessionID = parentID
 	g.parentResolved = parentResolved
-	g.resolvedOnce = g.resolvedOnce || parentResolved
 	if forkedFromID != "" {
 		g.active = parentResolved
 		g.lineagePositive = true
@@ -187,7 +181,10 @@ func (g *codexForkGate) armFromMeta(payload gjson.Result, parentResolved bool) {
 // suppressesSessionMeta identifies the copied parent session_meta that
 // positively distinguishes a replay-prefix subagent from a child-only
 // transcript. Explicit forks are already active when their copied meta
-// arrives.
+// arrives. Codex appends another session_meta when a thread's metadata
+// changes, so a replay can contain several. Like a parent turn, a copied one
+// closes the gate again when a replayed turn missing from the parent had opened
+// it.
 func (g *codexForkGate) suppressesSessionMeta(payload gjson.Result) bool {
 	if g.active {
 		return true
@@ -212,26 +209,25 @@ func codexSubagentParentThreadID(payload gjson.Result) string {
 }
 
 // suppresses reports whether the line is replayed parent history.
-// Parent turn ids are opaque membership keys. Once the first turn id
-// absent from the parent appears, every later line belongs to the child.
+// Parent turn ids are opaque membership keys. A turn id absent from the parent
+// opens the gate, and later lines belong to the child until a parent turn or
+// another copied parent session_meta shows that the replay goes on.
 func (g *codexForkGate) suppresses(
 	lineType string,
 	payload gjson.Result,
 	parentTurnIDs map[string]struct{},
 ) bool {
-	if !g.active {
-		return false
-	}
 	if lineType != codexTypeTurnContext {
-		return true
+		return g.active
 	}
 	tid := payload.Get("turn_id").Str
-	if _, replayed := parentTurnIDs[tid]; replayed {
-		return true
+	_, replayed := parentTurnIDs[tid]
+	if !g.active && tid == "" {
+		// Older Codex wrote no turn ids, so a missing one matches nothing.
+		return false
 	}
-	g.active = false
-	g.parentResolved = false
-	return false
+	g.active = replayed
+	return replayed
 }
 
 type codexToolCallRef struct {
@@ -267,7 +263,13 @@ func newCodexSessionBuilder(
 	}
 }
 
+// armForkGate arms the gate from the child's first session_meta. Codex repeats
+// the child's own session_meta when its metadata changes, which can happen in
+// the middle of a turn and says nothing about replayed history.
 func (b *codexSessionBuilder) armForkGate(payload gjson.Result) {
+	if b.forkGate.parentSessionID != "" {
+		return
+	}
 	parentID := strings.TrimSpace(payload.Get("forked_from_id").Str)
 	if parentID == "" {
 		parentID = codexSubagentParentThreadID(payload)
@@ -2836,7 +2838,7 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 	}
 
 	if b.forkGate.lineagePositive {
-		sess.CodexFork = &CodexForkInfo{ParentID: b.forkGate.parentSessionID, Resolved: b.forkGate.resolvedOnce, ParentTurns: b.parentTurnIDs, TurnContexts: b.sourceTurnContexts}
+		sess.CodexFork = &CodexForkInfo{ParentID: b.forkGate.parentSessionID, Resolved: b.forkGate.parentResolved, ParentTurns: b.parentTurnIDs, TurnContexts: b.sourceTurnContexts}
 	}
 	if err := accumulateMessageTokenUsageContext(ctx, sess, msgs); err != nil {
 		return nil, nil, codexCursorState{}, false, nil, "", "", err
