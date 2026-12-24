@@ -644,6 +644,7 @@ func (b *codexSessionBuilder) handleSessionMeta(
 	b.metaSessionID = strings.Clone(payload.Get("session_id").Str)
 	b.historyBase = strings.Clone(strings.TrimSpace(payload.Get("history_base.thread_id").Str))
 	b.continuesHistoryBase = b.historyBase != ""
+	b.startsWithHistory = payload.Get("subagent_history_start_ordinal").Exists()
 	b.forkedFromID = strings.Clone(strings.TrimSpace(payload.Get("forked_from_id").Str))
 	// Codex records the ChatGPT login that created the thread and never
 	// rewrites it on resume. API-key threads record none.

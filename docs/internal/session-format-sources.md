@@ -1257,6 +1257,17 @@ fixtures retain this field; missing identities remain source-local.
   own usage. Checkpoint version 12 records whether the file has a
   `history_base`. Data version 267 reparses sessions whose transcript names one.
 
+- **Inherited total before the first turn (checked 2026-12-24 in recorded files
+  by Codex 0.165 through 0.174):** Some subagent files have a
+  `subagent_history_start_ordinal` but no `forked_from_id` or `history_base`,
+  and start with a `token_count` of the inherited history, before any
+  `task_started` and without a `token_usage_record`. It adds no response. The
+  ordinal alone decides nothing, because it can lie past the end of a file that
+  holds the subagent's own work. What makes Codex write this row is not known;
+  0.179.0 did not in the runs tried. Checkpoint version 13 records whether the
+  file has the ordinal. Data version 272 reparses sessions whose transcript
+  contains it.
+
 - **Repeated fork metadata (checked 2026-12-23 with files written by Codex
   0.133.0 and 0.150.0):** Codex appends a thread's `session_meta` again when its
   memory mode changes
