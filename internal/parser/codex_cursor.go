@@ -515,15 +515,15 @@ func (s *codexCursorState) observeCompacted(compactionResponseID string) {
 	s.expirePendingUsageRecord()
 }
 
-// clearUsageDedupKeys resets record and token_count dedup keys at a fork's
-// parent-to-child boundary while preserving the cumulative token_count
-// baseline seeded from suppressed parent replay.
-func (s *codexCursorState) clearUsageDedupKeys() {
+// clearUsageRecordKeys resets the record dedup keys at a fork's parent-to-child
+// boundary. It keeps the token_count key and cumulative total seeded from the
+// suppressed parent replay, because Codex starts the child from the parent's
+// last token_count info and writes that info again before the child's first
+// response completes.
+func (s *codexCursorState) clearUsageRecordKeys() {
 	s.lastTokenUsageSeen = false
 	s.lastTokenUsageRecordDigest = [sha256.Size]byte{}
 	s.lastTokenUsageResponseID = ""
-	s.lastTokenCountSeen = false
-	s.lastTokenUsageDigest = [sha256.Size]byte{}
 }
 
 // expireUsageRecordAtTurn ends the pending mirror at a turn boundary. A record
