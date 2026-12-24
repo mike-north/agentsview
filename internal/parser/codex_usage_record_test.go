@@ -972,6 +972,66 @@ func TestCodexPostCompactionIncrementalMatchesFullParse(t *testing.T) {
 // Codex seeds a fork with its parent's last token_count info and writes that
 // info again before the fork's first response completes: up to 0.125 at the
 // start of every turn, and in newer versions when the turn is interrupted.
+func TestCodexSubagentSkipsTokenCountBeforeItsFirstTurn(t *testing.T) {
+	const childID = "0198c0de-0000-7000-8000-000000026114"
+	started := mustCodexLine(t, map[string]any{
+		"type": "event_msg", "timestamp": tsEarlyS5,
+		"payload": map[string]any{"type": "task_started", "turn_id": "own-turn"},
+	})
+	turn := mustCodexLine(t, map[string]any{
+		"type": "turn_context", "timestamp": tsEarlyS5,
+		"payload": map[string]any{"turn_id": "own-turn", "cwd": "/workspace/project", "model": "gpt-5.4"},
+	})
+	prompt := testjsonl.CodexMsgJSON("user", "subagent prompt", tsEarlyS5)
+	inherited := codexUsageCountLineWithTotals(t, tsEarlyS5, 300, 100, 32, 9, 332, 200, 60, 20, 4, 220)
+	single := codexUsageCountLineWithTotals(t, tsEarlyS5, 200, 60, 20, 4, 220, 200, 60, 20, 4, 220)
+	reply := testjsonl.CodexMsgJSON("assistant", "subagent reply", tsLate)
+	record := codexUsageRecordLineWithThreadTotal(t, tsLate, "response-3", 562, 210, 80, 20, 4, 230)
+	continued := codexUsageCountLineWithTotals(t, tsLate, 510, 180, 52, 13, 562, 210, 80, 20, 4, 230)
+
+	for _, tc := range []struct {
+		name         string
+		historyStart int
+		rows         []string
+		want         int
+	}{
+		{name: "inherited total only", historyStart: 2, rows: []string{inherited, started, turn, prompt}, want: 0},
+		{name: "inherited total of a single response", historyStart: 2, rows: []string{single, started, turn, prompt}, want: 0},
+		{name: "own response follows", historyStart: 2, rows: []string{inherited, started, turn, prompt, reply, record, continued}, want: 1},
+		{name: "own work below a start past the end", historyStart: 99, rows: []string{started, turn, prompt, reply, continued}, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			meta := mustCodexLine(t, map[string]any{
+				"type": "session_meta", "timestamp": tsEarly,
+				"payload": map[string]any{
+					"id": childID, "cwd": "/workspace/project", "originator": "codex_cli_rs",
+					"parent_thread_id":               "0198c0de-0000-7000-8000-000000026110",
+					"thread_source":                  "subagent",
+					"subagent_history_start_ordinal": tc.historyStart,
+				},
+			})
+			root := t.TempDir()
+			writeCodexProviderSessionContent(t, root, childID, testjsonl.JoinJSONL(append([]string{meta}, tc.rows...)...))
+			provider, ok := NewProvider(AgentCodex, ProviderConfig{Roots: []string{root}})
+			require.True(t, ok)
+			source := requireCodexProviderSource(t, provider, childID)
+			ctx := WithoutFilesystemProjectDiscovery(t.Context())
+			fingerprint, err := provider.Fingerprint(ctx, source)
+			require.NoError(t, err)
+			outcome, err := provider.Parse(ctx, ParseRequest{Source: source, Fingerprint: fingerprint})
+			require.NoError(t, err)
+			require.Len(t, outcome.Results, 1)
+			responses := 0
+			for _, message := range outcome.Results[0].Result.Messages {
+				if len(message.TokenUsage) > 0 {
+					responses++
+				}
+			}
+			assert.Equal(t, tc.want, responses)
+		})
+	}
+}
+
 func TestCodexForkSkipsRepeatedParentTokenCount(t *testing.T) {
 	const (
 		parentID = "0198c0de-0000-7000-8000-000000026110"

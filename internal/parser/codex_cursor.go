@@ -22,6 +22,7 @@ const (
 	// codexCursorCheckpointVersion is the wire version for the persisted
 	// cursor encoding. Bump when the encoding changes; decode failures fall
 	// back to a full parse.
+	// Version 13 persists whether the file starts with inherited history.
 	// Version 12 persists whether the file continues history stored in another
 	// rollout, so the first token_count after a resume can still be inherited.
 	// Version 11 persists whether the active turn was imported.
@@ -41,7 +42,7 @@ const (
 	// full parsing; version 2 retained the oldest unresolved occurrence.
 	// The fork replay gate is process-only state: it is re-armed from the
 	// transcript on every parse and is not part of the persisted cursor.
-	codexCursorCheckpointVersion   = 12
+	codexCursorCheckpointVersion   = 13
 	codexCursorCheckpointMaxString = 1 << 20
 
 	// Account for the map bucket, list element, pointers, string headers, and
@@ -93,6 +94,7 @@ type codexCursorState struct {
 	pendingUsageRecordResponseID       string
 	pendingUsageRecord                 bool
 	continuesHistoryBase               bool // session_meta names a history_base rollout
+	startsWithHistory                  bool // session_meta has a subagent_history_start_ordinal
 	forkGate                           codexForkGate
 	lastTaskEvent                      string
 	pendingCalls                       [codexCursorMaxPendingCalls]codexPendingToolCall
@@ -163,6 +165,9 @@ func (s *codexCursorState) MarshalBinary() ([]byte, error) {
 	}
 	if s.continuesHistoryBase {
 		flags |= 1 << 9
+	}
+	if s.startsWithHistory {
+		flags |= 1 << 10
 	}
 	if err := write(flags); err != nil {
 		return nil, err
@@ -299,6 +304,7 @@ func (s *codexCursorState) UnmarshalBinary(data []byte) error {
 	s.pendingUsageRecordThreadTotalKnown = flags&(1<<7) != 0
 	s.importedTurn = flags&(1<<8) != 0
 	s.continuesHistoryBase = flags&(1<<9) != 0
+	s.startsWithHistory = flags&(1<<10) != 0
 	if err := read(&s.lastTokenUsageDigest); err != nil {
 		return err
 	}
@@ -640,10 +646,16 @@ func (s *codexCursorState) observeTokenUsage(raw, dedupKey string, cumulative in
 // total over and write a token_usage_record for every response, so without a
 // record a total above the call's own usage belongs to the base. Older versions
 // start the total again, so their first response equals its total and counts.
+//
+// A subagent file with inherited history can hold such a total before its first
+// turn. No response belongs to the subagent there, whatever the total says. The
+// history start itself is no proof, because it can lie past the end of the file.
 func (s *codexCursorState) inheritsTokenCount(raw string, cumulative int64, hasCumulative bool) bool {
-	return s.continuesHistoryBase && !s.lastTokenCountSeen &&
-		!s.pendingUsageRecord && s.recordTotalSinceTokenCount == 0 &&
-		hasCumulative && cumulative > codexUsageTotalTokens(raw)
+	if s.lastTokenCountSeen || s.pendingUsageRecord || s.recordTotalSinceTokenCount != 0 {
+		return false
+	}
+	return s.startsWithHistory && s.lastTaskEvent == "" ||
+		s.continuesHistoryBase && hasCumulative && cumulative > codexUsageTotalTokens(raw)
 }
 
 type codexCursorKey struct {

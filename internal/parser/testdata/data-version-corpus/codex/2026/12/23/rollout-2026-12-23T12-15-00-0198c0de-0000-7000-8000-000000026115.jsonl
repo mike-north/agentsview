@@ -1,0 +1,5 @@
+{"timestamp":"2026-12-23T12:15:00Z","type":"session_meta","payload":{"id":"0198c0de-0000-7000-8000-000000026115","cwd":"/work/project","originator":"codex_cli_rs","parent_thread_id":"0198c0de-0000-7000-8000-000000026110","thread_source":"subagent","history_mode":"paginated","subagent_history_start_ordinal":2}}
+{"timestamp":"2026-12-23T12:15:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":2200,"cached_input_tokens":1400,"cache_write_input_tokens":0,"output_tokens":150,"reasoning_output_tokens":0,"total_tokens":2350},"last_token_usage":{"input_tokens":1200,"cached_input_tokens":1000,"cache_write_input_tokens":0,"output_tokens":50,"reasoning_output_tokens":0,"total_tokens":1250},"model_context_window":272000}}}
+{"timestamp":"2026-12-23T12:15:01Z","type":"event_msg","payload":{"type":"task_started","turn_id":"own-turn"}}
+{"timestamp":"2026-12-23T12:15:01Z","type":"turn_context","payload":{"turn_id":"own-turn","cwd":"/work/project","model":"gpt-5.4"}}
+{"timestamp":"2026-12-23T12:15:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"List the watchers."}]}}

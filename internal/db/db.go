@@ -857,9 +857,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (269: key each Claude and Codex session by the login that created it.)
 // (270: keep the time of Codex tool results that carry no text.)
 // (271: record when Claude tool calls began to run.)
+// (272: skip a token total a Codex subagent inherits before its first turn.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 271
+	dataVersion                         = 272
 )
 
 const archiveOnlyVersionBase = 1 << 20
