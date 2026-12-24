@@ -1,0 +1,9 @@
+{"timestamp":"2026-12-23T18:00:01Z","type":"session_meta","payload":{"id":"0198c0de-0000-7000-8000-000000027001","cwd":"/work/project","originator":"codex_cli_rs"}}
+{"timestamp":"2026-12-23T18:00:02Z","type":"turn_context","payload":{"turn_id":"turn-1","cwd":"/work/project","model":"gpt-5.4"}}
+{"timestamp":"2026-12-23T18:00:03Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Ask a worker."}]}}
+{"timestamp":"2026-12-23T18:00:04Z","type":"response_item","payload":{"type":"function_call","name":"spawn_agent","arguments":"{\"message\": \"Count the files.\"}","call_id":"call_1"}}
+{"timestamp":"2026-12-23T18:00:05Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_1","output":"{\"agent_id\": \"0198c0de-0000-7000-8000-000000027002\", \"nickname\": \"Worker\"}"}}
+{"timestamp":"2026-12-23T18:00:06Z","type":"response_item","payload":{"type":"function_call","name":"send_message","arguments":"{\"target\": \"worker\", \"message\": \"Only the tests.\"}","call_id":"call_2"}}
+{"timestamp":"2026-12-23T18:00:07Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_2","output":""}}
+{"timestamp":"2026-12-23T18:00:08Z","type":"response_item","payload":{"type":"function_call","name":"wait_agent","arguments":"{\"timeout_ms\": 1000}","call_id":"call_3"}}
+{"timestamp":"2026-12-23T18:00:09Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_3","output":"{\"message\": \"Wait timed out.\", \"timed_out\": true}"}}
