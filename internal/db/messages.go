@@ -4174,7 +4174,7 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 		currentSubagent = link.SubagentSessionID
 	}
 
-	if !link.HasResult {
+	if !link.HasResult && len(link.ResultEvents) == 0 {
 		if currentSubagent == storedSubagent {
 			return false, nil
 		}

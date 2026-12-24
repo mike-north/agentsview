@@ -626,6 +626,18 @@ fixtures retain this field; missing identities remain source-local.
   and 2.1.301 through 2.1.357 (present in main and subagent transcripts, two
   overloaded attempts, and a fork). Data version 268 reparses Claude-format
   sources that mention `requestRef`.
+- **Tool starts (`call-started`, checked 2026-12-24):** Interactive runs of 2.1.357
+  write a `call-started` record with `toolUseId` and `timestamp` when a call that
+  can change something begins to run. For a call that a person approved, that is
+  the moment of the approval, so the time between the call and its start is the
+  wait. Runs of 2.1.321 and 2.1.330 wrote none. Calls that only read, such as
+  `sleep 30`, have no record either, so its absence does not show that a call
+  never ran. The record can stand before the assistant record of its own call.
+  AgentsView stores the time as a `tool_execution` event with the status `started`
+  and no end, because the end is the time of the `tool_result`. An append reads up
+  to 1 MiB back for it. Data version 271 reparses Claude-format sources that
+  mention `call-started`. `TestClaudeToolCallsRecordWhenTheyBeganToRun` and
+  `TestClaudeToolStartsAcrossSyncs` cover these cases.
 - **Creating login (`session-owner`, checked 2026-12-23):** Claude Code signed in
   with an account appends a `session-owner` record with `accountUuid`,
   `organizationUuid`, and `sessionId` whenever a process opens or closes the

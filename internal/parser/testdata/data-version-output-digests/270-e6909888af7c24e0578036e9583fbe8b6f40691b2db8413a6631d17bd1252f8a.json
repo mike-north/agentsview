@@ -1,0 +1,9 @@
+{
+  "version": 270,
+  "digest": "e6909888af7c24e0578036e9583fbe8b6f40691b2db8413a6631d17bd1252f8a",
+  "providers": {
+    "claude": {
+      "project/tool_starts.jsonl": "b6c4ebd1e87810679413f3b4fded07d59ae8e4b5a6b346c75498cf8c6c6567f2"
+    }
+  }
+}

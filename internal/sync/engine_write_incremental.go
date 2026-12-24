@@ -129,6 +129,12 @@ func (e *Engine) writeIncremental(ctx context.Context,
 			),
 			ResultContentLength: link.ResultContentLen,
 		}
+		if !link.StartedAt.IsZero() {
+			toolCall.ResultEvents = append(toolCall.ResultEvents, db.ToolResultEvent{
+				ToolUseID: link.ToolUseID, Source: "tool_execution", Status: "started",
+				Timestamp: timeutil.Format(link.StartedAt),
+			})
+		}
 		if link.HasResult {
 			event := db.ToolResultEvent{
 				ToolUseID: link.ToolUseID, Source: "tool_result", Status: link.ResultStatus,
@@ -136,7 +142,7 @@ func (e *Engine) writeIncremental(ctx context.Context,
 				Timestamp: timeutil.Format(link.ResultTimestamp),
 			}
 			db.PrepareToolResultEvent(&event)
-			toolCall.ResultEvents = []db.ToolResultEvent{event}
+			toolCall.ResultEvents = append(toolCall.ResultEvents, event)
 		}
 		e.anomalies.recordSanitize(db.SanitizeToolCall(&toolCall))
 		subagentLinks[i].ResultContent = toolCall.ResultContent
