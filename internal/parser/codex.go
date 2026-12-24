@@ -863,7 +863,10 @@ func (b *codexSessionBuilder) handleEventMsg(ctx context.Context, payload gjson.
 		b.observeTaskEvent(eventType)
 	case "token_count":
 		b.handleTokenCountEvent(payload)
-	case "item_completed", "patch_apply_end":
+	case "item_completed":
+		b.handleCompletedPatch(ctx, payload)
+		b.handleCompletedExecutionTiming(ctx, payload)
+	case "patch_apply_end":
 		b.handleCompletedPatch(ctx, payload)
 	case "collab_agent_spawn_end":
 		b.handleCollabAgentSpawnEnd(payload)
@@ -3535,7 +3538,7 @@ func (p *codexProvider) parseSessionFromWithSources(ctx context.Context,
 		return codexIncrementalParseResult{}, needsFullParse(errCodexIncrementalNeedsFullParse, "unsafe checkpoint")
 	}
 	for _, update := range b.sink.ToolCallUpdates() {
-		if !update.TargetKnown {
+		if !update.TargetKnown && !update.IsExecutionTiming() {
 			return codexIncrementalParseResult{}, needsFullParse(errCodexIncrementalNeedsFullParse, "tool output for unknown call")
 		}
 	}
